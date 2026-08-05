@@ -122,7 +122,6 @@
     gamesLibrary.hidden = false;
     gameDrilldown.hidden = true;
     currentDrillGame = null;
-    if (gamesSearchEl) gamesSearchEl.focus({ preventScroll: true });
   }
 
   function showDrilldown(game) {
@@ -905,7 +904,10 @@
         hardwareSelect.disabled = false;
       } else {
         hardwareLabel.textContent = '(unavailable)';
-        hardwareDesc.textContent  = 'no hardware encoder detected';
+        var ffmpeg = data.mediaTools && data.mediaTools.ffmpeg;
+        hardwareDesc.textContent  = ffmpeg && !ffmpeg.available
+          ? (ffmpeg.error || 'ffmpeg is not available on the server PATH')
+          : 'no hardware encoder detected on ' + ((data.platform && data.platform.label) || 'this server');
         hardwareRadio.disabled = true;
         hardwareSelect.disabled = true;
       }

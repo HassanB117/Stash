@@ -8,6 +8,13 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const term = require('./term');
+const {
+  DATA_DIR,
+  assertDirectoryWritable,
+  assertSupportedNodeVersion,
+  ensurePrivateDirectory,
+  getPlatformInfo,
+} = require('./lib/runtime');
 const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, clearVideoPreviews, thumbAbsPath, previewAbsPath } = require('./thumbs');
 const {
   isPathInside,
@@ -15,6 +22,8 @@ const {
   resolveSafeRelPath,
   validatePassword: validatePasswordValue,
 } = require('./lib/validation');
+
+assertSupportedNodeVersion();
 
 const app = express();
 app.disable('x-powered-by');
@@ -40,7 +49,7 @@ function readBooleanEnv(name, fallback = false) {
 // Synchronous, uncached read of data/config.json. Used by startup helpers
 // that need config values before loadConfig() is defined further down.
 function readConfigFromDisk() {
-  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'config.json'), 'utf8')); }
+  try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8')); }
   catch { return null; }
 }
 
@@ -92,6 +101,30 @@ function publicHardwareTarget(target) {
   };
 }
 
+function publicMediaTool(tool) {
+  return {
+    available: Boolean(tool && tool.available),
+    error: tool && tool.error ? tool.error : '',
+  };
+}
+
+function publicRenderCapabilities(caps, options = {}) {
+  const result = {
+    platform: caps && caps.platform ? caps.platform : getPlatformInfo(),
+    mediaTools: {
+      ffmpeg: publicMediaTool(caps && caps.mediaTools && caps.mediaTools.ffmpeg),
+      ffprobe: publicMediaTool(caps && caps.mediaTools && caps.mediaTools.ffprobe),
+    },
+    available: (caps && caps.available ? caps.available : []).map(publicHardwareTarget),
+    best: caps && caps.best ? publicHardwareTarget(caps.best) : null,
+    recommendedMode: caps && caps.recommendedMode === 'hardware' ? 'hardware' : 'software',
+  };
+  if (options.current !== undefined) result.current = options.current;
+  if (options.hardwareDevice !== undefined) result.hardwareDevice = options.hardwareDevice;
+  if (options.error) result.error = options.error;
+  return result;
+}
+
 function getTrustProxySetting() {
   const raw = process.env.TRUST_PROXY;
   if (raw !== undefined && raw !== '') {
@@ -116,7 +149,6 @@ function getTrustProxySetting() {
 }
 const TRUST_PROXY_SETTING = getTrustProxySetting();
 app.set('trust proxy', TRUST_PROXY_SETTING);
-const DATA_DIR = path.join(__dirname, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const SHARES_FILE = path.join(DATA_DIR, 'shares.json');
 const FAVORITES_FILE = path.join(DATA_DIR, 'favorites.json');
@@ -132,7 +164,7 @@ const MAX_PASSWORD_LENGTH = readPositiveIntEnv('MAX_PASSWORD_LENGTH', 1024);
 const SESSION_MAX_AGE = readPositiveIntEnv('SESSION_MAX_AGE', 7 * 24 * 60 * 60 * 1000);
 const REQUIRE_SETUP_TOKEN = readBooleanEnv('REQUIRE_SETUP_TOKEN', true);
 
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+assertDirectoryWritable(DATA_DIR);
 
 const CAPTURE_CACHE_TTL = readPositiveIntEnv('CAPTURE_CACHE_TTL', 5000);
 const FILE_META_CACHE_LIMIT = readPositiveIntEnv('FILE_META_CACHE_LIMIT', 500);
@@ -187,7 +219,7 @@ class FileSessionStore extends session.Store {
     super();
     this.dir = options.dir;
     this.ttlMs = options.ttlMs;
-    fs.mkdirSync(this.dir, { recursive: true });
+    ensurePrivateDirectory(this.dir);
     this.pruneTimer = setInterval(() => this.pruneExpired(), 60 * 60 * 1000);
     this.pruneTimer.unref();
   }
@@ -805,6 +837,17 @@ app.get('/setup', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'setup.html'));
 });
 
+app.post('/api/setup/render-capabilities', setupLimiter, requireSetupNotDone, requireSetupToken, requireCsrf, async (req, res) => {
+  try {
+    const caps = await getRenderCapabilities();
+    return res.json(publicRenderCapabilities(caps));
+  } catch (err) {
+    return res.json(publicRenderCapabilities(null, {
+      error: err && err.message ? err.message : 'render capability probe failed',
+    }));
+  }
+});
+
 app.post('/api/setup/check-path', setupLimiter, requireSetupNotDone, requireSetupToken, requireCsrf, (req, res) => {
   const { path: folderPath } = req.body;
   if (!folderPath || typeof folderPath !== 'string') {
@@ -996,12 +1039,10 @@ app.get('/api/render-capabilities', requireAuth, async (req, res) => {
   const cfg = loadConfig();
   try {
     const caps = await getRenderCapabilities();
-    res.json({
-      available: caps.available.map(publicHardwareTarget),
-      best: caps.best ? publicHardwareTarget(caps.best) : null,
+    res.json(publicRenderCapabilities(caps, {
       current: normalizeRenderMode(cfg.renderMode),
       hardwareDevice: normalizeHardwareDevice(cfg.hardwareDevice || getHardwareDevice()),
-    });
+    }));
   } catch {
     res.status(500).json({ error: 'probe failed' });
   }
@@ -1304,8 +1345,6 @@ function startServer() {
     if (isConfigured()) {
       const cfg = loadConfig();
       setRenderMode(normalizeRenderMode(cfg.renderMode), normalizeHardwareDevice(cfg.hardwareDevice));
-      // Warm the encoder probe so the detection line lands in the startup log.
-      getRenderCapabilities().catch(() => {});
       if (PREGENERATE_THUMBS) {
         (async () => {
           try { pregenerate(await getCapturesSnapshot(true), sanitizeRelPath, PREGENERATE_THUMBS_LIMIT); }
@@ -1318,6 +1357,16 @@ function startServer() {
         pregenerateTimer.unref();
       }
     }
+
+    // Warm the cross-platform tool/encoder probe even before setup so missing
+    // media tools are reported once and setup can reuse the cached result.
+    getRenderCapabilities().then((caps) => {
+      for (const [name, tool] of Object.entries(caps.mediaTools || {})) {
+        if (!tool.available) term.logWarn('runtime', tool.error || `${name} is unavailable`);
+      }
+    }).catch((err) => {
+      term.logWarn('runtime', `media capability probe failed: ${err.message}`);
+    });
   });
 }
 

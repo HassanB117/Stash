@@ -1,11 +1,16 @@
 {
   "name": "stash",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Personal game capture gallery with web-based setup",
   "main": "server.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.js",
     "check": "node scripts/check.js",
+    "doctor": "node scripts/doctor.js",
+    "smoke:media": "node scripts/media-smoke.js",
     "test": "node --test",
     "verify": "npm run check && npm test"
   },

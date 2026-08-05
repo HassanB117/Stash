@@ -2,7 +2,7 @@
 
 A self-hosted gallery for game captures, screenshots, and clips. Point Stash at a folder, browse everything in a fast web UI, favorite the good stuff, and create disposable share links without uploading your files anywhere.
 
-![Node](https://img.shields.io/badge/node-%3E%3D18-green)
+![Node](https://img.shields.io/badge/node-%3E%3D22-green)
 ![Docker](https://img.shields.io/badge/docker-ready-blue)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -22,7 +22,7 @@ Stash does not upload, sync, index into a cloud service, or modify your original
 ## Quick Start
 
 ```bash
-npm install
+npm ci
 npm start
 ```
 
@@ -34,6 +34,33 @@ before choosing your captures folder.
 2. Create a password.
 3. Choose your captures folder.
 4. Pick software or hardware video preview rendering.
+
+### Native Platform Setup
+
+Stash supports Windows, Linux, and macOS with Node.js 22 or newer. Install
+`ffmpeg` and `ffprobe` on the server's `PATH`, then verify the environment before
+starting:
+
+```bash
+npm run doctor
+npm start
+```
+
+Common media-tool installation commands:
+
+```text
+Windows:        install an ffmpeg build, then confirm `ffmpeg -version` in PowerShell
+Debian/Ubuntu:  sudo apt install ffmpeg
+Fedora:         sudo dnf install ffmpeg
+Arch Linux:     sudo pacman -S ffmpeg
+macOS:          brew install ffmpeg
+```
+
+By default, state remains under `data/` beside the application for compatibility.
+For a service-style or read-only installation, set `STASH_DATA_DIR` to an absolute,
+writable directory such as `/var/lib/stash`,
+`C:\Users\Alex\AppData\Local\Stash`, or
+`/Users/alex/Library/Application Support/Stash`.
 
 ## Docker Compose
 
@@ -58,6 +85,8 @@ App state is stored in the `stash-data` Docker volume:
 |---|---:|---|
 | `STASH_PORT` | `7117` | Host port published by Docker Compose |
 | `CAPTURES_PATH` | `./captures` | Host folder mounted into the container as `/captures` |
+| `PUID` | `1000` | UID used by the non-root Stash process inside the container |
+| `PGID` | `1000` | Primary GID used by the non-root Stash process inside the container |
 | `TRUST_PROXY` | `false` | Express trust-proxy setting; set to `1` only behind a trusted reverse proxy |
 | `SESSION_COOKIE_SECURE` | `auto` | Cookie secure mode for Docker: `true`, `false`, or `auto` |
 | `REQUIRE_SETUP_TOKEN` | `true` | Require the first-run setup token |
@@ -70,11 +99,19 @@ docker run -d \
   -p 7117:7117 \
   -v /path/to/your/captures:/captures:ro \
   -v stash-data:/app/data \
+  -e PUID=1000 \
+  -e PGID=1000 \
   -e SESSION_COOKIE_SECURE=auto \
   ghcr.io/hassanb117/stash:latest
 ```
 
 Read the setup token with `docker logs stash` before completing setup.
+
+On Linux, set `PUID` and `PGID` to the owner of the capture library when it is
+not readable by UID/GID 1000. The entrypoint prepares `/app/data`, discovers
+supplementary groups for mounted `/dev/dri` devices, and then starts Stash as a
+non-root user. On SELinux hosts, label the capture bind mount for the container,
+for example `/path/to/captures:/captures:ro,Z` with `docker run`.
 
 ## Capture Folder Layout
 
@@ -133,7 +170,7 @@ Only set `TRUST_PROXY` when the Node process is reachable solely through that
 trusted proxy. Do not expose Stash directly to the public internet over plain HTTP.
 
 Both settings can also be configured from **Settings → Security** in the web UI
-and persisted to `data/config.json`. Environment variables always take precedence
+and persisted to `config.json` in the active data directory. Environment variables always take precedence
 when set — the UI displays a "managed by env" notice and disables the input in
 that case. Changes saved through the UI require a server restart to take effect.
 
@@ -142,6 +179,7 @@ that case. Changes saved through the UI require a server restart to take effect.
 | Variable | Default | Purpose |
 |---|---:|---|
 | `PORT` | `7117` | HTTP port used by the Node server |
+| `STASH_DATA_DIR` | `<app>/data` | Absolute writable directory for config, sessions, and generated media |
 | `NODE_ENV` | empty | Set to `production` for production runtime behavior |
 | `TRUST_PROXY` | `false` | Express trust-proxy setting; set to `1` only behind a trusted reverse proxy |
 | `SESSION_COOKIE_SECURE` | `NODE_ENV === production` | Session cookie secure mode: `true`, `false`, or `auto` |
@@ -161,7 +199,7 @@ that case. Changes saved through the UI require a server restart to take effect.
 
 ## Requirements
 
-- Node.js 18 or newer.
+- Node.js 22 or newer. Node.js 22 and 24 are tested in CI.
 - ffmpeg and ffprobe available on `PATH` for thumbnails, previews, and video metadata.
 - Docker users do not need to install ffmpeg on the host; the image includes it.
 
@@ -178,19 +216,26 @@ docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.vaapi.yml up -d --build
 ```
 
-For VAAPI, the container uses `/dev/dri/renderD128` unless `VAAPI_DEVICE` is set.
-Set `VIDEO_GID` and `RENDER_GID` if your host uses different group IDs for
-`/dev/dri`.
+For VAAPI, Stash discovers and tests every `/dev/dri/renderD*` device. Set
+`VAAPI_DEVICE` to select one explicitly. Device group IDs are detected from the
+mounted device; `VIDEO_GID` and `RENDER_GID` remain available as overrides.
 If the app still reports software-only, check the startup log for the encoder
 probe result; hardware mode intentionally falls back to software when ffmpeg cannot open a
 hardware encoder.
 
-JPEG XR (`.jxr`) thumbnail generation uses Windows WIC support when running directly on Windows. In Linux containers, `.jxr` files can still be listed and served, but thumbnail generation depends on decoder support available to ffmpeg.
+Native macOS uses VideoToolbox when the installed ffmpeg build exposes a working
+`h264_videotoolbox` encoder. Windows tests NVENC, AMF, and QSV; Linux tests
+NVENC, VAAPI, QSV, and AMF in platform-preferred order.
+
+JPEG XR (`.jxr`) thumbnails first use ffmpeg on every platform. Windows falls
+back to the WIC JPEG XR codec when needed. Linux and macOS require an ffmpeg
+build with a JPEG XR decoder; the original file can still be listed and served
+when thumbnail decoding is unavailable.
 
 ## Security Model
 
 - Passwords are hashed with bcrypt.
-- Sessions are stored server-side under `data/sessions` with private file permissions.
+- Sessions are stored under the active data directory with private file permissions.
 - Login attempts are rate-limited.
 - Mutating requests require CSRF tokens.
 - First-run setup requires a setup token by default.
@@ -216,12 +261,20 @@ Useful checks:
 npm run check
 npm test
 npm run verify
+npm run doctor
+npm run smoke:media
 docker build -t stash:local .
 docker compose config
 ```
 
-The test suite uses Node's built-in `node:test` runner and currently covers
-pure validation/path safety helpers.
+The test suite uses Node's built-in `node:test` runner and covers validation,
+cross-platform runtime paths, encoder selection, probe caching, and the secured
+first-run capability API. CI runs it on Windows, Ubuntu, and macOS with Node.js
+22 and 24. The media smoke test creates temporary source media and verifies a
+software thumbnail, preview, and ffprobe metadata without touching captures.
+GPU release checks remain manual: verify NVENC/AMF/QSV on Windows,
+VAAPI/NVENC on Linux, and VideoToolbox on macOS when matching hardware is
+available.
 
 ### Terminal Output
 
@@ -234,7 +287,9 @@ Set `NO_COLOR=1` to disable ANSI colors.
 
 ## Reset Setup
 
-Stop the app, delete `data/config.json`, and start it again. The setup wizard will run on the next visit.
+Stop the app, delete `config.json` from `STASH_DATA_DIR` (or `data/config.json`
+when the variable is unset), and start it again. The setup wizard will run on
+the next visit.
 
 For Docker Compose, the config lives in the `stash-data` volume.
 

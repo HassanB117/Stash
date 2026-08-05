@@ -55,8 +55,8 @@
       <div class="form-kicker">// SET CAPTURE PATH</div>
       <div class="field">
         <label for="folderPath">captures folder path</label>
-        <input type="text" id="folderPath" placeholder="C:\Users\YourName\Videos\Captures" spellcheck="false" autocomplete="off">
-        <div class="hint">paste the full path to your captures folder.<br>each subfolder = one game in your archive.</div>
+        <input type="text" id="folderPath" placeholder="full path on the Stash server" spellcheck="false" autocomplete="off">
+        <div class="hint">examples: /captures, /home/alex/Videos/Captures, C:\Users\Alex\Videos\Captures.<br>each subfolder = one game in your archive.</div>
       </div>
       <div class="folder-status" id="folderStatus" aria-live="polite"></div>
       <div class="error" id="error-2" aria-live="polite"></div>
@@ -71,21 +71,28 @@
       <div class="form-kicker">// PICK RENDER ENGINE</div>
       <div class="field">
         <label>thumbnail & preview rendering</label>
+        <div class="folder-status" id="renderProbeStatus" aria-live="polite">CHECKING SERVER CAPABILITIES...</div>
         <div class="render-mode-options">
           <label class="render-mode-option">
             <input type="radio" name="renderMode" value="software" checked>
             <div>
               <div class="render-mode-title">Software</div>
-              <div class="render-mode-desc">works everywhere · slower on large video libraries</div>
+              <div class="render-mode-desc" id="setupSoftwareDesc">works everywhere with ffmpeg · slower on large video libraries</div>
             </div>
           </label>
           <label class="render-mode-option">
-            <input type="radio" name="renderMode" value="hardware">
+            <input type="radio" name="renderMode" value="hardware" disabled>
             <div>
-              <div class="render-mode-title">Hardware (auto-detect)</div>
-              <div class="render-mode-desc">uses NVENC / QSV / AMF if available · falls back to software otherwise</div>
+              <div class="render-mode-title">Hardware <span id="setupHardwareLabel">(probing)</span></div>
+              <div class="render-mode-desc" id="setupHardwareDesc">detecting an encoder on the Stash server</div>
             </div>
           </label>
+        </div>
+        <div id="setupHardwareDeviceWrap" hidden>
+          <label for="setupHardwareDevice">hardware device</label>
+          <select id="setupHardwareDevice">
+            <option value="auto">Auto</option>
+          </select>
         </div>
         <div class="hint">you can change this later from settings.</div>
       </div>

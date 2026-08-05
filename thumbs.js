@@ -8,8 +8,14 @@ const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const term = require('./term');
+const {
+  THUMB_DIR,
+  formatProcessError,
+  getPlatformInfo,
+  platformLabel,
+  probeMediaTools,
+} = require('./lib/runtime');
 
-const THUMB_DIR = path.join(__dirname, 'data', 'thumbs');
 const TMP_DIR = path.join(THUMB_DIR, '_tmp');
 const THUMB_SIZE = 480;
 const PREV_W = THUMB_SIZE;
@@ -106,8 +112,7 @@ function runFfmpeg(args, timeoutMs) {
       maxBuffer: 10 * 1024 * 1024,
     }, (err, _stdout, stderr) => {
       if (!err) return resolve();
-      const tail = (stderr || err.message || '').trim().split('\n').slice(-3).join(' | ');
-      reject(new Error(tail.slice(0, 300) || 'ffmpeg failed'));
+      reject(new Error(formatProcessError('ffmpeg', err, stderr)));
     });
   });
 }
@@ -118,58 +123,90 @@ function runFfmpeg(args, timeoutMs) {
 // for picking what actually works on the host. We run a tiny synthetic test
 // encode against each candidate.
 
-function findVaapiDevice() {
-  if (process.platform === 'win32') return null;
-  const envDevice = process.env.VAAPI_DEVICE;
-  if (envDevice && fs.existsSync(envDevice)) return envDevice;
+function findVaapiDevices(options = {}) {
+  const platform = options.platform || process.platform;
+  const env = options.env || process.env;
+  const fsImpl = options.fsImpl || fs;
+  if (platform !== 'linux') return [];
+
+  const envDevice = typeof env.VAAPI_DEVICE === 'string' ? env.VAAPI_DEVICE.trim() : '';
+  if (envDevice) return [envDevice];
   try {
-    const entries = fs.readdirSync('/dev/dri')
+    return fsImpl.readdirSync('/dev/dri')
       .filter((name) => /^renderD\d+$/.test(name))
-      .sort();
-    if (entries.length > 0) return path.join('/dev/dri', entries[0]);
-  } catch {}
-  return null;
+      .sort((a, b) => Number(a.slice(7)) - Number(b.slice(7)))
+      .map((name) => path.posix.join('/dev/dri', name));
+  } catch {
+    return [];
+  }
 }
 
-function getGpuEncoders() {
-  const encoders = [
-    {
-      id: 'h264_nvenc:auto',
-      name: 'h264_nvenc',
-      label: 'NVIDIA NVENC',
-      encodeArgs: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '26', '-b:v', '0'],
-      outputArgs: YUV420_OUTPUT_ARGS,
-    },
-    {
-      id: 'h264_amf:auto',
-      name: 'h264_amf',
-      label: 'AMD AMF',
-      encodeArgs: ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '26', '-qp_p', '26'],
-      outputArgs: YUV420_OUTPUT_ARGS,
-    },
-    {
-      id: 'h264_qsv:auto',
-      name: 'h264_qsv',
-      label: 'Intel QSV',
-      encodeArgs: ['-c:v', 'h264_qsv', '-preset', 'fast', '-global_quality', '26'],
-      outputArgs: YUV420_OUTPUT_ARGS,
-    },
-  ];
+function nvencEncoder() {
+  return {
+    id: 'h264_nvenc:auto',
+    name: 'h264_nvenc',
+    label: 'NVIDIA NVENC',
+    encodeArgs: ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '26', '-b:v', '0'],
+    outputArgs: YUV420_OUTPUT_ARGS,
+  };
+}
 
-  const vaapiDevice = findVaapiDevice();
-  if (vaapiDevice) {
-    encoders.push({
-      id: `h264_vaapi:${vaapiDevice}`,
-      name: 'h264_vaapi',
-      label: `VAAPI ${vaapiDevice}`,
-      inputArgs: ['-vaapi_device', vaapiDevice],
-      previewFilter: `${DEFAULT_PREVIEW_FILTER},format=nv12,hwupload`,
-      encodeArgs: ['-c:v', 'h264_vaapi', '-qp', '26'],
-      outputArgs: [],
-    });
+function amfEncoder() {
+  return {
+    id: 'h264_amf:auto',
+    name: 'h264_amf',
+    label: 'AMD AMF',
+    encodeArgs: ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '26', '-qp_p', '26'],
+    outputArgs: YUV420_OUTPUT_ARGS,
+  };
+}
+
+function qsvEncoder() {
+  return {
+    id: 'h264_qsv:auto',
+    name: 'h264_qsv',
+    label: 'Intel QSV',
+    encodeArgs: ['-c:v', 'h264_qsv', '-preset', 'fast', '-global_quality', '26'],
+    outputArgs: YUV420_OUTPUT_ARGS,
+  };
+}
+
+function vaapiEncoder(device) {
+  return {
+    id: `h264_vaapi:${device}`,
+    name: 'h264_vaapi',
+    label: `VAAPI ${device}`,
+    inputArgs: ['-vaapi_device', device],
+    previewFilter: `${DEFAULT_PREVIEW_FILTER},format=nv12,hwupload`,
+    encodeArgs: ['-c:v', 'h264_vaapi', '-qp', '26'],
+    outputArgs: [],
+  };
+}
+
+function videotoolboxEncoder() {
+  return {
+    id: 'h264_videotoolbox:auto',
+    name: 'h264_videotoolbox',
+    label: 'Apple VideoToolbox',
+    encodeArgs: ['-c:v', 'h264_videotoolbox', '-b:v', '1M'],
+    outputArgs: YUV420_OUTPUT_ARGS,
+  };
+}
+
+function getGpuEncoders(options = {}) {
+  const platform = options.platform || process.platform;
+  if (platform === 'win32') return [nvencEncoder(), amfEncoder(), qsvEncoder()];
+  if (platform === 'darwin') return [videotoolboxEncoder()];
+  if (platform === 'linux') {
+    const vaapiDevices = options.vaapiDevices || findVaapiDevices(options);
+    return [
+      nvencEncoder(),
+      ...vaapiDevices.map(vaapiEncoder),
+      qsvEncoder(),
+      amfEncoder(),
+    ];
   }
-
-  return encoders;
+  return [];
 }
 
 function testEncoder(encoder) {
@@ -185,7 +222,7 @@ function testEncoder(encoder) {
     args.push(...encoder.encodeArgs, ...(encoder.outputArgs || []), '-f', 'null', '-');
     execFile('ffmpeg', args, { timeout: 10000, maxBuffer: 10 * 1024 * 1024 }, (err, _stdout, stderr) => {
       if (!err) return resolve({ ok: true });
-      const firstLine = (stderr || err.message || '')
+      const firstLine = formatProcessError('ffmpeg', err, stderr)
         .split('\n').map((l) => l.trim()).filter(Boolean)[0] || 'failed';
       resolve({ ok: false, reason: firstLine.replace(/^\[[^\]]+\]\s*/, '').slice(0, 140) });
     });
@@ -193,20 +230,33 @@ function testEncoder(encoder) {
 }
 
 let encoderProbe = null;
+let encoderProbeAt = 0;
+let encoderProbeInFlight = null;
+let encoderProbeGeneration = 0;
 let renderMode = 'software';
 let hardwareDevice = AUTO_HARDWARE_DEVICE;
+const ENCODER_PROBE_TTL_MS = 5 * 60 * 1000;
 
-async function probeEncoders() {
-  if (encoderProbe) return encoderProbe;
+function invalidateEncoderProbe() {
+  encoderProbeGeneration++;
+  encoderProbe = null;
+  encoderProbeAt = 0;
+  encoderProbeInFlight = null;
+}
 
-  const listStdout = await new Promise((resolve) => {
-    execFile('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 5000 },
-      (err, out) => resolve(err ? '' : out));
-  });
+async function runEncoderProbe() {
+  const mediaTools = await probeMediaTools();
+  let listStdout = '';
+  if (mediaTools.ffmpeg.available) {
+    listStdout = await new Promise((resolve) => {
+      execFile('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 5000 },
+        (err, out) => resolve(err ? '' : out));
+    });
+  }
   const candidates = getGpuEncoders().filter((e) =>
     new RegExp('\\s' + e.name + '\\s', 'i').test(listStdout));
 
-  // Serial — concurrent hardware inits step on each other.
+  // Serial - concurrent hardware initializations can interfere with each other.
   const available = [];
   for (const enc of candidates) {
     const result = await testEncoder(enc);
@@ -219,10 +269,41 @@ async function probeEncoders() {
   }
 
   const best = available[0] || null;
-  encoderProbe = { available, best };
+  const result = {
+    platform: getPlatformInfo(),
+    mediaTools,
+    available,
+    best,
+    recommendedMode: best ? 'hardware' : 'software',
+  };
   if (best) term.logSuccess('render', `${term.badge('HW', 'success')} selected ${best.label} (${best.name})`);
   else term.logInfo('render', `${term.badge('SW', 'muted')} no hardware encoder available - software only`);
-  return encoderProbe;
+  return result;
+}
+
+async function probeEncoders(options = {}) {
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  if (!options.force && encoderProbe && (now - encoderProbeAt) < ENCODER_PROBE_TTL_MS) {
+    return encoderProbe;
+  }
+  if (encoderProbeInFlight) return encoderProbeInFlight;
+
+  const runner = typeof options.runProbe === 'function' ? options.runProbe : runEncoderProbe;
+  const generation = encoderProbeGeneration;
+  let pending;
+  pending = Promise.resolve().then(runner)
+    .then((result) => {
+      if (generation === encoderProbeGeneration) {
+        encoderProbe = result;
+        encoderProbeAt = now;
+      }
+      return result;
+    })
+    .finally(() => {
+      if (encoderProbeInFlight === pending) encoderProbeInFlight = null;
+    });
+  encoderProbeInFlight = pending;
+  return pending;
 }
 
 function setRenderMode(mode, device) {
@@ -231,7 +312,7 @@ function setRenderMode(mode, device) {
     const trimmed = typeof device === 'string' ? device.trim() : '';
     hardwareDevice = trimmed || AUTO_HARDWARE_DEVICE;
   }
-  encoderProbe = null;
+  invalidateEncoderProbe();
   hardwareFallbackWarned = false;
   hardwareDeviceFallbackWarned = false;
   renderFailures.clear();
@@ -241,7 +322,7 @@ let hardwareFallbackWarned = false;
 let hardwareDeviceFallbackWarned = false;
 
 function getHardwareDevice() { return hardwareDevice; }
-function getRenderCapabilities() { return probeEncoders(); }
+function getRenderCapabilities(options) { return probeEncoders(options); }
 
 async function pickVideoEncodeArgs() {
   const softwareChoice = {
@@ -320,34 +401,44 @@ function convertJxrToPng(src, tmpPng) {
   });
 }
 
-async function makeImageThumb(src, dest) {
+async function makeImageThumb(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+  const runFfmpegFn = options.runFfmpegFn || runFfmpeg;
+  const convertJxrFn = options.convertJxrFn || convertJxrToPng;
+  const platform = options.platform || process.platform;
+  const tmpDir = options.tmpDir || TMP_DIR;
 
-  let effectiveSrc = src;
-  let tmpToCleanup = null;
-  if (path.extname(src).toLowerCase() === '.jxr') {
-    if (process.platform !== 'win32') {
-      throw new Error('.jxr decoding requires Windows (WIC JPEG XR codec)');
-    }
-    await fs.promises.mkdir(TMP_DIR, { recursive: true });
-    tmpToCleanup = path.join(TMP_DIR,
-      `jxr-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`);
-    await convertJxrToPng(src, tmpToCleanup);
-    effectiveSrc = tmpToCleanup;
-  }
-
-  try {
-    await runFfmpeg([
+  const render = (input) =>
+    runFfmpegFn([
       '-hide_banner', '-loglevel', 'error',
-      '-i', effectiveSrc,
+      '-i', input,
       '-vf', THUMB_SCALE_FILTER,
       '-frames:v', '1',
       '-q:v', '4',
       '-f', 'image2',
       '-y', dest,
     ], 30000);
-  } finally {
-    if (tmpToCleanup) fs.promises.unlink(tmpToCleanup).catch(() => {});
+
+  try {
+    await render(src);
+    return;
+  } catch (directError) {
+    if (path.extname(src).toLowerCase() !== '.jxr') throw directError;
+    if (platform !== 'win32') {
+      throw new Error(
+        `JPEG XR decoder unavailable in ffmpeg on ${platformLabel(platform)}: ${directError.message}`
+      );
+    }
+
+    await fs.promises.mkdir(tmpDir, { recursive: true });
+    const tmpPng = path.join(tmpDir,
+      `jxr-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`);
+    try {
+      await convertJxrFn(src, tmpPng);
+      await render(tmpPng);
+    } finally {
+      await fs.promises.unlink(tmpPng).catch(() => {});
+    }
   }
 }
 
@@ -625,6 +716,13 @@ module.exports = {
   getHardwareDevice,
   getRenderCapabilities,
   pregenerate,
+  pregenerateOnce: runPregeneratePass,
   clearVideoPreviews,
   getImageMeta,
+  _test: {
+    findVaapiDevices,
+    getGpuEncoders,
+    invalidateEncoderProbe,
+    makeImageThumb,
+  },
 };

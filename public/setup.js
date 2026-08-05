@@ -2,6 +2,7 @@
   var account = {};
   var folder = '';
   var MIN_PASSWORD_LENGTH = 8;
+  var renderProbePromise = null;
 
   function goTo(n) {
     document.querySelectorAll('.step-panel').forEach(function (p) { p.classList.remove('active'); });
@@ -12,6 +13,84 @@
       else s.removeAttribute('aria-current');
     });
     document.getElementById('panel-' + n).classList.add('active');
+  }
+
+  function loadRenderCapabilities() {
+    if (renderProbePromise) return renderProbePromise;
+    var status = document.getElementById('renderProbeStatus');
+    var hardwareRadio = document.querySelector('input[name="renderMode"][value="hardware"]');
+    var softwareRadio = document.querySelector('input[name="renderMode"][value="software"]');
+    var hardwareLabel = document.getElementById('setupHardwareLabel');
+    var hardwareDesc = document.getElementById('setupHardwareDesc');
+    var softwareDesc = document.getElementById('setupSoftwareDesc');
+    var hardwareSelect = document.getElementById('setupHardwareDevice');
+    var hardwareWrap = document.getElementById('setupHardwareDeviceWrap');
+
+    status.textContent = 'CHECKING SERVER CAPABILITIES...';
+    renderProbePromise = fetch('/api/setup/render-capabilities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ setupToken: account.setupToken }),
+    }).then(async function (res) {
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'capability probe failed');
+      if (data.error) throw new Error(data.error);
+
+      hardwareSelect.innerHTML = '';
+      var autoOption = document.createElement('option');
+      autoOption.value = 'auto';
+      autoOption.textContent = data.best ? 'Auto (' + data.best.label + ')' : 'Auto';
+      hardwareSelect.appendChild(autoOption);
+      (data.available || []).forEach(function (target) {
+        var option = document.createElement('option');
+        option.value = target.id;
+        option.textContent = target.label;
+        hardwareSelect.appendChild(option);
+      });
+
+      var platform = data.platform && data.platform.label ? data.platform.label : 'server';
+      var ffmpeg = data.mediaTools && data.mediaTools.ffmpeg;
+      var ffprobe = data.mediaTools && data.mediaTools.ffprobe;
+      if (!ffmpeg || !ffmpeg.available) {
+        softwareRadio.checked = true;
+        hardwareRadio.disabled = true;
+        hardwareWrap.hidden = true;
+        hardwareLabel.textContent = '(unavailable)';
+        hardwareDesc.textContent = 'install ffmpeg on the server to enable rendering';
+        softwareDesc.textContent = 'setup can continue; rendering needs ffmpeg on the server PATH';
+        status.textContent = 'MEDIA TOOLS NOT FOUND ON ' + platform.toUpperCase() + ' — SETUP CAN CONTINUE';
+        return;
+      }
+
+      softwareDesc.textContent = ffprobe && ffprobe.available
+        ? 'available through ffmpeg on ' + platform
+        : 'ffmpeg detected; ffprobe is missing, so some metadata will be unavailable';
+      if (data.best) {
+        hardwareRadio.disabled = false;
+        hardwareRadio.checked = data.recommendedMode === 'hardware';
+        if (!hardwareRadio.checked) softwareRadio.checked = true;
+        hardwareWrap.hidden = false;
+        hardwareLabel.textContent = '(' + data.best.label + ')';
+        hardwareDesc.textContent = 'recommended and verified with a test encode';
+        status.textContent = 'RECOMMENDED: ' + data.best.label.toUpperCase();
+      } else {
+        softwareRadio.checked = true;
+        hardwareRadio.disabled = true;
+        hardwareWrap.hidden = true;
+        hardwareLabel.textContent = '(unavailable)';
+        hardwareDesc.textContent = 'no usable hardware encoder detected';
+        status.textContent = 'RECOMMENDED: SOFTWARE ON ' + platform.toUpperCase();
+      }
+    }).catch(function (err) {
+      softwareRadio.checked = true;
+      hardwareRadio.disabled = true;
+      hardwareWrap.hidden = true;
+      hardwareLabel.textContent = '(probe failed)';
+      hardwareDesc.textContent = 'capabilities can be checked later from settings';
+      status.textContent = 'CAPABILITY CHECK FAILED — SETUP CAN CONTINUE WITH SOFTWARE';
+      console.warn(err);
+    });
+    return renderProbePromise;
   }
 
   document.getElementById('next-1').addEventListener('click', function () {
@@ -48,6 +127,7 @@
       status.textContent = '✓ ' + cd.resolved;
       folder = fp;
       goTo(3);
+      loadRenderCapabilities();
     } catch {
       status.textContent = '';
       err.textContent = 'network error';
@@ -61,6 +141,7 @@
     err.textContent = '';
     var picked = document.querySelector('input[name="renderMode"]:checked');
     var mode = picked ? picked.value : 'software';
+    var hardwareDevice = document.getElementById('setupHardwareDevice').value || 'auto';
     try {
       var res = await fetch('/api/setup/complete', {
         method: 'POST',
@@ -71,7 +152,7 @@
           setupToken: account.setupToken,
           capturesPath: folder,
           renderMode: mode,
-          hardwareDevice: 'auto',
+          hardwareDevice: hardwareDevice,
         }),
       });
       var data = await res.json();

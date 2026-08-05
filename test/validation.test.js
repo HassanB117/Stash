@@ -1,4 +1,6 @@
 const assert = require('assert/strict');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const test = require('node:test');
 const {
@@ -66,6 +68,7 @@ test('validatePassword enforces required, minimum, maximum, and valid passwords'
 test('resolveSafeRelPath rejects unsafe relative paths', () => {
   const root = path.resolve('captures-root');
   assert.equal(resolveSafeRelPath('../secret.mp4', root), null);
+  assert.equal(resolveSafeRelPath('..\\secret.mp4', root), null);
   assert.equal(resolveSafeRelPath(path.resolve(root, 'absolute.mp4'), root), null);
   assert.equal(resolveSafeRelPath('game\0clip.mp4', root), null);
   assert.equal(resolveSafeRelPath('a'.repeat(12), root, { maxRelPathLength: 8 }), null);
@@ -77,10 +80,36 @@ test('resolveSafeRelPath accepts valid in-root relative paths', () => {
     resolveSafeRelPath('Game/clip.mp4', root),
     path.resolve(root, 'Game', 'clip.mp4')
   );
+  assert.equal(
+    resolveSafeRelPath('Game Name/لقطة رائعة 01.mp4', root),
+    path.resolve(root, 'Game Name', 'لقطة رائعة 01.mp4')
+  );
 });
 
 test('isPathInside accepts descendants and rejects siblings', () => {
   const root = path.resolve('captures-root');
   assert.equal(isPathInside(root, path.resolve(root, 'Game', 'clip.mp4')), true);
   assert.equal(isPathInside(root, path.resolve('captures-root-sibling', 'clip.mp4')), false);
+});
+
+test('resolved POSIX symlinks cannot escape the captures directory', {
+  skip: process.platform === 'win32',
+}, () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-symlink-test-'));
+  const root = path.join(temp, 'captures');
+  const outside = path.join(temp, 'outside');
+  fs.mkdirSync(root);
+  fs.mkdirSync(outside);
+  const outsideFile = path.join(outside, 'secret.mp4');
+  fs.writeFileSync(outsideFile, 'not media');
+  const link = path.join(root, 'escaped.mp4');
+  fs.symlinkSync(outsideFile, link);
+  try {
+    assert.equal(
+      isPathInside(fs.realpathSync(root), fs.realpathSync(link)),
+      false
+    );
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });

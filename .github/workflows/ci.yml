@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install ffmpeg (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --no-progress -y
+      - run: npm ci
+      - run: npm run verify
+      - run: npm run doctor
+      - run: npm run smoke:media
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose
+        run: docker compose config --quiet
+      - name: Build image
+        run: docker build -t stash:ci .
+      - name: Prepare captures
+        run: mkdir -p .ci-captures/Game && printf 'fixture\n' > .ci-captures/Game/readable.txt
+      - name: Smoke default identity
+        run: |
+          docker volume create stash-ci-default
+          docker run -d --init --name stash-ci-default -p 17117:7117 \
+            -v stash-ci-default:/app/data \
+            -v "$PWD/.ci-captures:/captures:ro" \
+            stash:ci
+          for attempt in $(seq 1 30); do
+            if wget -q -O /dev/null http://127.0.0.1:17117/healthz; then break; fi
+            sleep 1
+          done
+          wget -q -O /dev/null http://127.0.0.1:17117/healthz
+          docker exec stash-ci-default sh -c 'for status in /proc/[0-9]*/status; do if grep -q "^Name:[[:space:]]*node$" "$status"; then set -- $(grep "^Uid:" "$status"); test "$2" = 1000 || exit 1; set -- $(grep "^Gid:" "$status"); test "$2" = 1000 || exit 1; exit 0; fi; done; exit 1'
+          docker exec --user 1000:1000 stash-ci-default sh -c 'test -w /app/data && test -r /captures && test -x /captures'
+      - name: Smoke custom identity
+        run: |
+          docker volume create stash-ci-custom
+          docker run -d --init --name stash-ci-custom -p 17118:7117 \
+            -e PUID=12345 -e PGID=12346 \
+            -v stash-ci-custom:/app/data \
+            -v "$PWD/.ci-captures:/captures:ro" \
+            stash:ci
+          for attempt in $(seq 1 30); do
+            if wget -q -O /dev/null http://127.0.0.1:17118/healthz; then break; fi
+            sleep 1
+          done
+          wget -q -O /dev/null http://127.0.0.1:17118/healthz
+          docker exec stash-ci-custom sh -c 'for status in /proc/[0-9]*/status; do if grep -q "^Name:[[:space:]]*node$" "$status"; then set -- $(grep "^Uid:" "$status"); test "$2" = 12345 || exit 1; set -- $(grep "^Gid:" "$status"); test "$2" = 12346 || exit 1; exit 0; fi; done; exit 1'
+          docker exec --user 12345:12346 stash-ci-custom sh -c 'test -w /app/data && test -r /captures && test -x /captures'
+      - name: Show logs
+        if: failure()
+        run: |
+          docker logs stash-ci-default || true
+          docker logs stash-ci-custom || true
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -f stash-ci-default stash-ci-custom || true
+          docker volume rm stash-ci-default stash-ci-custom || true
