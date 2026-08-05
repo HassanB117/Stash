@@ -150,6 +150,24 @@ test('JPEG XR tries ffmpeg first and only uses WIC fallback on Windows', async (
   }
 });
 
+test('video thumbnails retry at zero when a seek succeeds without producing a frame', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-video-thumb-test-'));
+  const destination = path.join(root, 'thumb.jpg');
+  const seeks = [];
+  try {
+    await thumbs._test.makeVideoThumb('fixture.mp4', destination, {
+      runVideoThumb: async (_source, output, seekSeconds) => {
+        seeks.push(seekSeconds);
+        if (seekSeconds === 0) fs.writeFileSync(output, 'rendered');
+      },
+    });
+    assert.deepEqual(seeks, [1, 0]);
+    assert.equal(fs.readFileSync(destination, 'utf8'), 'rendered');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('doctor fails clearly when media tools are missing', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-doctor-test-'));
   try {

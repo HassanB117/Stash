@@ -1,306 +1,295 @@
 # Stash
 
-A self-hosted gallery for game captures, screenshots, and clips. Point Stash at a folder, browse everything in a fast web UI, favorite the good stuff, and create disposable share links without uploading your files anywhere.
+**Your game captures, in one private gallery.**
 
-![Node](https://img.shields.io/badge/node-%3E%3D22-green)
-![Docker](https://img.shields.io/badge/docker-ready-blue)
-![License](https://img.shields.io/badge/license-MIT-blue)
+Stash is a self-hosted archive for screenshots and video clips. Point it at a
+capture library and get a fast, private web app for browsing, searching,
+previewing, favoriting, and sharing the moments worth keeping. Original files
+stay on your disk.
 
-## What It Does
+![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
+![Docker ready](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-Stash turns a capture folder into a private media gallery:
+## Why Stash
 
-- Browse captures by Recent, Games, or Starred.
-- Open images and videos in a keyboard-friendly lightbox.
-- Generate thumbnails and short video hover previews with ffmpeg.
-- Share one capture at a time with random 24-hour links.
-- Keep all app state on disk as JSON files. No database required.
-- Run locally with Node or self-host with Docker Compose.
+- **Private by default:** no cloud sync, uploads, analytics, hosted account, or
+  database service. State is local JSON files.
+- **A library built for captures:** Recent, Games, and Starred views; search;
+  platform filters; game grouping; and large-library pagination.
+- **A proper viewer:** full-screen image and video lightbox, metadata,
+  keyboard navigation, playback controls, mute, seek, and fullscreen.
+- **Fast media:** ffmpeg produces thumbnails, short video previews, and media
+  metadata. Rendering failure backoff prevents a bad file from monopolizing work.
+- **Selective sharing:** make an expiring public link for one capture, without
+  exposing the rest of your archive.
+- **Run anywhere:** Windows, Linux, and macOS are native targets. Docker is
+  supported for Linux-based deployments.
 
-Stash does not upload, sync, index into a cloud service, or modify your original capture files.
+| Area | Included |
+| --- | --- |
+| Library | Recent feed, Games library, Starred collection, game search, platform filters |
+| Viewer | Images and video, lightbox, metadata, keyboard control, fullscreen |
+| Media | Thumbnails, previews, ffprobe metadata, software fallback, hardware detection |
+| Sharing | Random per-file links, 24-hour expiry, no-store responses, rate limits |
+| Setup | Protected wizard, library-path validation, encoder probes, render recommendation |
+| Security | bcrypt, sessions, CSRF, rate limits, safe paths, Helmet and CSP |
+| Operations | Node runtime, Docker Compose, GPU overrides, health checks, doctor and smoke tests |
 
-## Quick Start
+## Start in minutes
 
-```bash
+### Native Windows, Linux, or macOS
+
+Install Node.js 22 or newer and make sure **ffmpeg** and **ffprobe** are
+available on PATH.
+
+~~~bash
 npm ci
-npm start
-```
-
-Open `http://localhost:7117` and complete the setup wizard. On first run,
-Stash prints a one-time setup token in the server log; enter it in the wizard
-before choosing your captures folder.
-
-1. Create a username.
-2. Create a password.
-3. Choose your captures folder.
-4. Pick software or hardware video preview rendering.
-
-### Native Platform Setup
-
-Stash supports Windows, Linux, and macOS with Node.js 22 or newer. Install
-`ffmpeg` and `ffprobe` on the server's `PATH`, then verify the environment before
-starting:
-
-```bash
 npm run doctor
 npm start
-```
+~~~
 
-Common media-tool installation commands:
+Open http://localhost:7117. On a new installation, Stash prints a one-time
+setup token in the terminal. Enter it in the setup wizard, then choose a
+username, password, capture folder, and rendering preference.
 
-```text
-Windows:        install an ffmpeg build, then confirm `ffmpeg -version` in PowerShell
-Debian/Ubuntu:  sudo apt install ffmpeg
-Fedora:         sudo dnf install ffmpeg
-Arch Linux:     sudo pacman -S ffmpeg
-macOS:          brew install ffmpeg
-```
+Stash never moves, renames, uploads, or changes your originals. It keeps
+configuration, favorites, shares, sessions, thumbnails, and previews in a
+separate state directory.
 
-By default, state remains under `data/` beside the application for compatibility.
-For a service-style or read-only installation, set `STASH_DATA_DIR` to an absolute,
-writable directory such as `/var/lib/stash`,
-`C:\Users\Alex\AppData\Local\Stash`, or
-`/Users/alex/Library/Application Support/Stash`.
+### Media tools
 
-## Docker Compose
+Verify the media tools after installation:
 
-```bash
-CAPTURES_PATH=/path/to/your/captures docker compose up -d
-```
+~~~bash
+ffmpeg -version
+ffprobe -version
+~~~
 
-Then open `http://localhost:7117`. In the setup wizard, use `/captures` as the captures path. The compose file mounts your host captures folder there as read-only.
+Common Linux installs:
 
-App state is stored in the `stash-data` Docker volume:
+~~~bash
+# Debian / Ubuntu
+sudo apt install ffmpeg
 
-- `config.json`
-- `favorites.json`
-- `shares.json`
-- generated thumbnails and previews
-- session secret
-- server-side sessions
+# Fedora
+sudo dnf install ffmpeg
 
-### Docker Environment Variables
+# Arch
+sudo pacman -S ffmpeg
+~~~
 
-| Variable | Default | Purpose |
-|---|---:|---|
-| `STASH_PORT` | `7117` | Host port published by Docker Compose |
-| `CAPTURES_PATH` | `./captures` | Host folder mounted into the container as `/captures` |
-| `PUID` | `1000` | UID used by the non-root Stash process inside the container |
-| `PGID` | `1000` | Primary GID used by the non-root Stash process inside the container |
-| `TRUST_PROXY` | `false` | Express trust-proxy setting; set to `1` only behind a trusted reverse proxy |
-| `SESSION_COOKIE_SECURE` | `auto` | Cookie secure mode for Docker: `true`, `false`, or `auto` |
-| `REQUIRE_SETUP_TOKEN` | `true` | Require the first-run setup token |
+On macOS, Homebrew users can install ffmpeg with <code>brew install ffmpeg</code>.
+On Windows, install a trusted ffmpeg build and add its <code>bin</code>
+directory to PATH.
 
-### Docker Run
+Missing media tools do not block login, browsing, setup, or sharing. Features
+that require them provide a clear error and can recover once the tools are
+installed.
 
-```bash
-docker run -d \
-  --name stash \
-  -p 7117:7117 \
-  -v /path/to/your/captures:/captures:ro \
-  -v stash-data:/app/data \
-  -e PUID=1000 \
-  -e PGID=1000 \
-  -e SESSION_COOKIE_SECURE=auto \
-  ghcr.io/hassanb117/stash:latest
-```
+## Docker
 
-Read the setup token with `docker logs stash` before completing setup.
+The Docker image uses Node 24 Alpine and contains ffmpeg. It runs Stash as a
+non-root process, stores state in a named volume, and mounts captures read-only.
 
-On Linux, set `PUID` and `PGID` to the owner of the capture library when it is
-not readable by UID/GID 1000. The entrypoint prepares `/app/data`, discovers
-supplementary groups for mounted `/dev/dri` devices, and then starts Stash as a
-non-root user. On SELinux hosts, label the capture bind mount for the container,
-for example `/path/to/captures:/captures:ro,Z` with `docker run`.
+~~~bash
+# Linux / macOS shell
+CAPTURES_PATH=/absolute/path/to/captures docker compose up -d
+docker compose logs -f
+~~~
 
-## Capture Folder Layout
+~~~powershell
+# PowerShell
+$env:CAPTURES_PATH = 'C:\Captures'
+docker compose up -d
+docker compose logs -f
+~~~
 
-Stash expects one folder per game or category:
+Open http://localhost:7117, retrieve the first-run token from the logs, and
+enter <code>/captures</code> as the capture path in setup.
 
-```text
-Captures/
-|-- Elden Ring/
-|   |-- malenia-kill.mp4
-|   `-- erdtree.png
-|-- Cyberpunk 2077/
-|   `-- night-city.jpg
-`-- Hollow Knight/
-    `-- radiance.webm
-```
+### Docker permissions
 
-Files are sorted newest-first by modified time. New files appear after the next background poll or manual refresh.
+Set **PUID** and **PGID** when UID/GID 1000 cannot read the host capture
+directory:
 
-Supported formats:
+~~~bash
+PUID=$(id -u) PGID=$(id -g) CAPTURES_PATH=/srv/captures docker compose up -d
+~~~
 
-```text
-jpg jpeg png webp gif mp4 webm mov jxr avif heic heif
-```
+At startup, the container validates the IDs, updates its runtime user, repairs
+ownership of <code>/app/data</code> only when the requested identity changes,
+adds detected GPU-device groups, and then drops privileges. It warns if the
+runtime user cannot read <code>/captures</code>.
 
-## Features
+On SELinux hosts, use a labeled Docker bind mount such as
+<code>/srv/captures:/captures:ro,Z</code>. Docker Desktop must be allowed to
+share the chosen capture folder on Windows or macOS.
 
-- Recent feed with pagination for large capture libraries.
-- Game-grouped browsing based on top-level folders.
-- Starred view backed by a local favorites JSON file.
-- Full-screen lightbox for images and videos.
-- Video controls for play/pause, seek, mute, fullscreen, and keyboard navigation.
-- ffmpeg-generated thumbnails and video previews.
-- Software/hardware rendering mode with hardware encoder detection where available.
-- Disposable public share links that expire after 24 hours.
-- Web settings for password, capture path, site URL, render mode, and hardware device.
+| Docker variable | Default | Description |
+| --- | ---: | --- |
+| **STASH_PORT** | 7117 | Published host port |
+| **CAPTURES_PATH** | ./captures | Host folder mounted at <code>/captures</code> |
+| **PUID** / **PGID** | 1000 / 1000 | Docker runtime identity |
+| **SESSION_COOKIE_SECURE** | auto | Secure-cookie mode |
+| **TRUST_PROXY** | false | Trust proxy headers only behind a trusted proxy |
+| **REQUIRE_SETUP_TOKEN** | true | Require a first-run setup token |
 
-## Sharing Outside Your Network
+### Docker GPU rendering
 
-For temporary public sharing, run Stash behind an HTTPS tunnel or reverse proxy. A simple option is Cloudflare Tunnel:
-
-```bash
-cloudflared tunnel --url http://localhost:7117
-```
-
-Set your public tunnel URL in Stash settings so generated share links use the external URL.
-Public site URLs must use HTTPS, except for localhost.
-
-For a reverse proxy that terminates HTTPS, set:
-
-```bash
-TRUST_PROXY=1
-SESSION_COOKIE_SECURE=auto
-```
-
-Only set `TRUST_PROXY` when the Node process is reachable solely through that
-trusted proxy. Do not expose Stash directly to the public internet over plain HTTP.
-
-Both settings can also be configured from **Settings → Security** in the web UI
-and persisted to `config.json` in the active data directory. Environment variables always take precedence
-when set — the UI displays a "managed by env" notice and disables the input in
-that case. Changes saved through the UI require a server restart to take effect.
-
-## App Environment Variables
-
-| Variable | Default | Purpose |
-|---|---:|---|
-| `PORT` | `7117` | HTTP port used by the Node server |
-| `STASH_DATA_DIR` | `<app>/data` | Absolute writable directory for config, sessions, and generated media |
-| `NODE_ENV` | empty | Set to `production` for production runtime behavior |
-| `TRUST_PROXY` | `false` | Express trust-proxy setting; set to `1` only behind a trusted reverse proxy |
-| `SESSION_COOKIE_SECURE` | `NODE_ENV === production` | Session cookie secure mode: `true`, `false`, or `auto` |
-| `REQUIRE_SETUP_TOKEN` | `true` | Require the first-run setup token before setup APIs work |
-| `SETUP_TOKEN` | generated | Optional explicit first-run setup token |
-| `MIN_PASSWORD_LENGTH` | `8` | Minimum length for new passwords |
-| `MAX_PASSWORD_LENGTH` | `1024` | Maximum accepted password length |
-| `SESSION_MAX_AGE` | `604800000` | Session lifetime in milliseconds |
-| `ALLOW_INSECURE_SITE_URL` | `false` | Allow non-local `http://` public share URLs |
-| `CAPTURE_CACHE_TTL` | `5000` | Filesystem scan cache TTL in milliseconds |
-| `FILE_META_CACHE_LIMIT` | `500` | Max entries in the in-memory metadata cache |
-| `PREGENERATE_THUMBS` | `true` | Enable background thumbnail and preview generation |
-| `PREGENERATE_THUMBS_LIMIT` | unlimited | Max files processed per pregeneration pass |
-| `PREGENERATE_CONCURRENCY` | `3` | Concurrent thumbnail/preview render workers, clamped from `1` to `8` |
-| `RENDER_FAILURE_BACKOFF_MS` | `1800000` | Time to skip retrying the same failing media file and mtime |
-| `NO_COLOR` | empty | Disable colored terminal output |
-
-## Requirements
-
-- Node.js 22 or newer. Node.js 22 and 24 are tested in CI.
-- ffmpeg and ffprobe available on `PATH` for thumbnails, previews, and video metadata.
-- Docker users do not need to install ffmpeg on the host; the image includes it.
-
-### Hardware Encoding in Docker
-
-Docker does not expose hardware encoders to containers by default. Use the
-matching override when you want hardware preview rendering:
-
-```bash
+~~~bash
 # NVIDIA
 docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d --build
 
-# AMD / Intel on Linux through VAAPI
+# AMD or Intel on Linux through VAAPI
 docker compose -f docker-compose.yml -f docker-compose.vaapi.yml up -d --build
-```
+~~~
 
-For VAAPI, Stash discovers and tests every `/dev/dri/renderD*` device. Set
-`VAAPI_DEVICE` to select one explicitly. Device group IDs are detected from the
-mounted device; `VIDEO_GID` and `RENDER_GID` remain available as overrides.
-If the app still reports software-only, check the startup log for the encoder
-probe result; hardware mode intentionally falls back to software when ffmpeg cannot open a
-hardware encoder.
+For VAAPI, Stash checks every mounted <code>/dev/dri/renderD*</code> device and
+only advertises it after a synthetic encode succeeds. **VAAPI_DEVICE** selects a
+specific device; **VIDEO_GID** and **RENDER_GID** override detected group IDs.
+Hardware failure is never fatal: software rendering stays available.
 
-Native macOS uses VideoToolbox when the installed ffmpeg build exposes a working
-`h264_videotoolbox` encoder. Windows tests NVENC, AMF, and QSV; Linux tests
-NVENC, VAAPI, QSV, and AMF in platform-preferred order.
+## Library structure
 
-JPEG XR (`.jxr`) thumbnails first use ffmpeg on every platform. Windows falls
-back to the WIC JPEG XR codec when needed. Linux and macOS require an ffmpeg
-build with a JPEG XR decoder; the original file can still be listed and served
-when thumbnail decoding is unavailable.
+Use one top-level folder per game or category:
 
-## Security Model
+~~~text
+Captures/
+|-- Elden Ring/
+|   |-- malenia-kill.mp4
+|   \-- erdtree.png
+|-- Cyberpunk 2077/
+|   \-- night-city.jpg
+\-- Hollow Knight/
+    \-- radiance.webm
+~~~
 
-- Passwords are hashed with bcrypt.
-- Sessions are stored under the active data directory with private file permissions.
-- Login attempts are rate-limited.
-- Mutating requests require CSRF tokens.
-- First-run setup requires a setup token by default.
-- File access is restricted to the configured captures folder.
-- File-serving routes only serve supported media extensions and reject symlinks that resolve outside the captures folder.
-- Share tokens are random, scoped to one file, and expire after 24 hours.
-- Public share files are served with no-store caching and rate limiting.
-- Helmet sets security headers and a restrictive CSP.
-- There is no upload endpoint.
+Files are sorted newest first. New captures appear after background refresh or
+a manual refresh. Supported file types:
 
-Stash is designed for personal self-hosting. Put it behind HTTPS before exposing it outside your LAN.
+~~~text
+jpg jpeg png webp gif mp4 webm mov jxr avif heic heif
+~~~
 
-## Development
+## Rendering
 
-```bash
-npm install
+Stash recommends hardware only after a real encoder test. Use setup or Settings
+to choose software or a tested encoder. Encoder probes have a five-minute cache,
+so a newly installed tool or changed device is discovered without a restart.
+
+| Platform | Encoder candidates |
+| --- | --- |
+| Windows | NVENC, AMD AMF, Intel QSV |
+| Linux | NVENC, VAAPI, Intel QSV, AMD AMF |
+| macOS | VideoToolbox |
+
+VideoToolbox uses compatible H.264 output at 1 Mbps with yuv420p. JPEG XR first
+uses ffmpeg everywhere; Windows may fall back to WIC. Linux and macOS need an
+ffmpeg build with a JPEG XR decoder for generated thumbnails.
+
+## State and environment
+
+By default state lives in <code>data/</code> beside the app. Existing
+installations therefore need no migration. Set **STASH_DATA_DIR** to an
+absolute writable directory for service-style deployments:
+
+~~~powershell
+$env:STASH_DATA_DIR = 'C:\Users\Alex\AppData\Local\Stash'
 npm start
-```
+~~~
 
-Useful checks:
+~~~bash
+STASH_DATA_DIR=/var/lib/stash npm start
+~~~
 
-```bash
-npm run check
-npm test
-npm run verify
-npm run doctor
-npm run smoke:media
-docker build -t stash:local .
-docker compose config
-```
+On POSIX, state directories are created with private permissions.
 
-The test suite uses Node's built-in `node:test` runner and covers validation,
-cross-platform runtime paths, encoder selection, probe caching, and the secured
-first-run capability API. CI runs it on Windows, Ubuntu, and macOS with Node.js
-22 and 24. The media smoke test creates temporary source media and verifies a
-software thumbnail, preview, and ffprobe metadata without touching captures.
-GPU release checks remain manual: verify NVENC/AMF/QSV on Windows,
-VAAPI/NVENC on Linux, and VideoToolbox on macOS when matching hardware is
-available.
+| Variable | Default | Description |
+| --- | ---: | --- |
+| **PORT** | 7117 | HTTP port |
+| **STASH_DATA_DIR** | app-local data | Absolute state directory |
+| **NODE_ENV** | unset | Use production in production |
+| **TRUST_PROXY** | false | Express proxy configuration |
+| **SESSION_COOKIE_SECURE** | environment dependent | true, false, or auto |
+| **REQUIRE_SETUP_TOKEN** | true | Guard the setup APIs |
+| **SETUP_TOKEN** | generated | Explicit first-run token |
+| **MIN_PASSWORD_LENGTH** | 8 | Minimum password length |
+| **MAX_PASSWORD_LENGTH** | 1024 | Maximum password length |
+| **SESSION_MAX_AGE** | 604800000 | Session lifetime in milliseconds |
+| **ALLOW_INSECURE_SITE_URL** | false | Allow non-local HTTP share URLs |
+| **CAPTURE_CACHE_TTL** | 5000 | Capture scan cache in milliseconds |
+| **FILE_META_CACHE_LIMIT** | 500 | In-memory metadata cache entries |
+| **PREGENERATE_THUMBS** | true | Background thumbnail and preview generation |
+| **PREGENERATE_THUMBS_LIMIT** | unlimited | Files per pregeneration pass |
+| **PREGENERATE_CONCURRENCY** | 3 | Workers, clamped to 1-8 |
+| **RENDER_FAILURE_BACKOFF_MS** | 1800000 | Retry delay for failed render |
+| **NO_COLOR** | unset | Disable colored terminal logs |
 
-### Terminal Output
+Environment values override UI settings. The UI marks managed fields and asks
+for a server restart after saved server-setting changes.
 
-Startup logs show the local URL, setup state, setup token when needed, render
-mode, sharing status, and public-web security hints. Render logs emit one line
-per file with an HW/SW badge, a compact capture path, and elapsed time — the
-same format in Docker and interactive terminals. Pregeneration prioritizes
-newest captures first and backs off temporarily from files that fail to render.
-Set `NO_COLOR=1` to disable ANSI colors.
+## Secure sharing
 
-## Reset Setup
+Public sharing is deliberately narrow: each generated link addresses one file,
+uses a random token, expires after 24 hours, and is rate-limited.
 
-Stop the app, delete `config.json` from `STASH_DATA_DIR` (or `data/config.json`
-when the variable is unset), and start it again. The setup wizard will run on
-the next visit.
+To share outside a private network:
 
-For Docker Compose, the config lives in the `stash-data` volume.
+1. Put Stash behind HTTPS through a trusted reverse proxy or tunnel.
+2. Set the public HTTPS URL in **Settings -> Security**.
+3. When TLS terminates at the proxy, set **TRUST_PROXY=1** and keep
+   **SESSION_COOKIE_SECURE=auto**.
+
+Only trust proxy headers if Stash is reachable solely through that proxy. Do not
+expose a personal archive directly to the public internet over plain HTTP.
+
+## Security model
+
+- bcrypt password hashing and local server-side sessions
+- setup token on a fresh installation
+- CSRF protection for every mutation
+- targeted rate limits for login, setup, file work, mutations, and public shares
+- path traversal and symlink-escape rejection
+- supported-media allowlist and no upload endpoint
+- Helmet headers, restrictive content security policy, and no-store share files
+
+## Diagnostics, tests, and CI
+
+~~~bash
+npm run check       # static project checks
+npm test            # unit and API tests
+npm run verify      # check plus tests
+npm run doctor      # runtime, paths, media tools, and encoders
+npm run smoke:media # temporary software thumbnail, preview, and metadata test
+~~~
+
+Doctor exits nonzero for unsupported Node, malformed configuration,
+inaccessible state or captures, and missing media tools. Missing hardware is a
+warning because software rendering is a complete fallback.
+
+CI runs on Windows, Ubuntu, and macOS with Node 22 and 24. Every platform runs
+ffmpeg-backed checks, doctor, tests, and the software media smoke test. Ubuntu
+also builds and runs the container with default and custom runtime identities.
+GPU checks remain manual: NVENC, AMF, and QSV on Windows; VAAPI and NVENC on
+Linux; and VideoToolbox on macOS.
+
+## Reset setup
+
+Stop Stash and delete <code>config.json</code> from the active state directory:
+
+- Native default: <code>data/config.json</code>
+- Custom native state: <code>STASH_DATA_DIR/config.json</code>
+- Docker Compose: the <code>stash-data</code> volume
+
+Starting Stash again creates a new setup token. Your originals are untouched;
+generated thumbnails and previews can always be regenerated.
 
 ## Stack
 
-- Node.js and Express
-- Plain HTML, CSS, and vanilla JavaScript
-- ffmpeg / ffprobe for media processing
-- JSON files for local state
-- Docker and Docker Compose for self-hosted deployment
+Node.js, Express, vanilla HTML/CSS/JavaScript, ffmpeg/ffprobe, local JSON state,
+Docker, and Docker Compose.
 
 ## License
 
-MIT
+[MIT](LICENSE)

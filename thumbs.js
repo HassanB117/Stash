@@ -73,6 +73,15 @@ async function publishRenderedFile(tmpPath, dest) {
   await fs.promises.rename(tmpPath, dest);
 }
 
+async function hasRenderedOutput(filePath) {
+  try {
+    const stat = await fs.promises.stat(filePath);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function renderToTempFile(dest, renderFn) {
   await fs.promises.mkdir(TMP_DIR, { recursive: true });
   const tmpPath = tempRenderPath(dest);
@@ -457,11 +466,18 @@ function runVideoThumbFfmpeg(src, dest, seekSeconds) {
   return runFfmpeg(args, 30000);
 }
 
-async function makeVideoThumb(src, dest) {
+async function makeVideoThumb(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+  const runThumb = options.runVideoThumb || runVideoThumbFfmpeg;
   // Frames near t=0 can be black or a title card; try t=1s first.
-  try { await runVideoThumbFfmpeg(src, dest, 1); }
-  catch { await runVideoThumbFfmpeg(src, dest, 0); }
+  // Some ffmpeg builds exit successfully without writing a frame when a short
+  // video ends exactly at the seek position, so verify the output as well.
+  try {
+    await runThumb(src, dest, 1);
+    if (await hasRenderedOutput(dest)) return;
+  } catch {}
+  await fs.promises.unlink(dest).catch(() => {});
+  await runThumb(src, dest, 0);
 }
 
 function buildPreviewArgs(src, dest, choice) {
@@ -724,5 +740,6 @@ module.exports = {
     getGpuEncoders,
     invalidateEncoderProbe,
     makeImageThumb,
+    makeVideoThumb,
   },
 };
