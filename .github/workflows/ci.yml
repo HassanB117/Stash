@@ -57,7 +57,7 @@ jobs:
             sleep 1
           done
           wget -q -O /dev/null http://127.0.0.1:17117/healthz
-          docker exec stash-ci-default sh -c 'set -- $(grep "^Uid:" /proc/1/status); test "$2" = 1000; set -- $(grep "^Gid:" /proc/1/status); test "$2" = 1000'
+          docker exec stash-ci-default sh -c 'set -- $(cat /proc/1/task/1/children); test "$#" = 1 || exit 1; status="/proc/$1/status"; set -- $(grep "^Uid:" "$status"); test "$2" = 1000 || exit 1; set -- $(grep "^Gid:" "$status"); test "$2" = 1000'
           docker exec --user 1000:1000 stash-ci-default sh -c 'test -w /app/data && test -r /captures && test -x /captures'
       - name: Smoke custom identity
         run: |
@@ -72,7 +72,7 @@ jobs:
             sleep 1
           done
           wget -q -O /dev/null http://127.0.0.1:17118/healthz
-          docker exec stash-ci-custom sh -c 'set -- $(grep "^Uid:" /proc/1/status); test "$2" = 12345; set -- $(grep "^Gid:" /proc/1/status); test "$2" = 12346'
+          docker exec stash-ci-custom sh -c 'set -- $(cat /proc/1/task/1/children); test "$#" = 1 || exit 1; status="/proc/$1/status"; set -- $(grep "^Uid:" "$status"); test "$2" = 12345 || exit 1; set -- $(grep "^Gid:" "$status"); test "$2" = 12346'
           docker exec --user 12345:12346 stash-ci-custom sh -c 'test -w /app/data && test -r /captures && test -x /captures'
       - name: Show logs
         if: failure()
