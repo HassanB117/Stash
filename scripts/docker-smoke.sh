@@ -42,6 +42,9 @@ docker run --rm --entrypoint /bin/sh -v "$captures:/captures" -v "$state:/app/da
   printf "%s\n" '\''{"username":"fixture","passwordHash":"fixture-hash","capturesPath":"/legacy/captures","renderMode":"hardware","hardwareDevice":"fixture:unavailable"}'\'' > /app/data/config.json
   printf "%s\n" '\''["Game/image.jxr"]'\'' > /app/data/favorites.json
   printf "%s\n" '\''{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"file_path":"Game/image.jxr","abs_path":"/legacy/captures/Game/image.jxr","root_real_path":"/legacy/captures","expires_at":4102444800000}}'\'' > /app/data/shares.json
+  mkdir -p /app/data/thumbs/Game
+  ffmpeg -v error -i /captures/Game/clip.mp4 -frames:v 1 -q:v 4 /app/data/thumbs/Game/clip.jpg
+  sha256sum /app/data/thumbs/Game/clip.jpg > /app/data/legacy.sha256
   sha256sum /captures/Game/* > /app/data/originals.sha256
 '
 docker run --rm -v "$captures:/captures:ro" -v "$state:/app/data" "$image" \
@@ -82,6 +85,8 @@ verify_runtime() {
   docker exec --user "$uid:$gid" "$container" sh -ec '
     test -w /app/data && test -r /captures/Game/image.jxr
     sha256sum -c /app/data/originals.sha256
+    sha256sum -c /app/data/legacy.sha256
+    grep -q "legacy-v1/" /app/data/media-cache-v2/thumbnail/*/record.json
     grep -q "Game/image.jxr" /app/data/favorites.json
     grep -q "/captures/Game/image.jxr" /app/data/shares.json
     test -s /app/data/session.secret

@@ -1,8 +1,8 @@
 # Stash v1.6.0 — Library Reliability Update
 
-- **Release status** — Phases 0 and 1 are complete within the approved local verification scope. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 10 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 1 implemented. Separate native Linux confirmation is assigned to CI after the next approved push. Phase 2 awaits authorization.
+- **Release status** — Phases 0 and 1 are complete. Phase 2 passed local container verification. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 13 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 2 is implemented and locally verified. Item 2.3 awaits native Linux CI on this revision. [Phase 1 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46314364835).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -110,19 +110,23 @@ A headless Edge Settings check with fixture API responses verified category stat
 
 ## Phase 2 — Automatic cache migration
 
-- [ ] **2.1 Persist the cache schema.**
-  - [ ] Introduce a versioned cache store and an extensible migration state or journal. Verify fresh installs, v1.5.0 upgrades, and recurring runs select the appropriate schema.
-- [ ] **2.2 Determine which legacy artifacts can be reused.**
-  - [ ] Reverse-map legacy filenames using exact v1.5.0 naming rules and the complete physical inventory. Include all same-stem candidates. Apply source filesystem case and path semantics only to legacy state with known provenance, including data relocated from Windows or macOS.
-  - [ ] Require nonempty, structurally valid output, compatible source timestamps and render characteristics, and corroborating source evidence. A unique filename match alone supplies insufficient provenance.
-  - [ ] Reuse validated compatible JPEG thumbnails and video previews where identity is supported. Regenerate stale, corrupt, incompatible, and ambiguous outputs. Treat a shared PNG/JXR legacy thumbnail as ambiguous and never infer which source produced it.
-  - [ ] Verify the reuse and regeneration decisions with real generated artifacts, including same-name files from a different library.
+- [x] **2.1 Persist the cache schema.**
+  - [x] Introduce a versioned cache store and extensible migration journal. Linux Node 24 migration fixtures passed for fresh state, v1.5.0 input, repeat runs and a missing post-publication decision.
+- [x] **2.2 Determine which legacy artifacts can be reused.**
+  - [x] Reverse-map legacy filenames using exact v1.5.0 naming rules and the complete physical inventory. Include all same-stem candidates. Apply source filesystem case and path semantics only to legacy state with known provenance, including data relocated from Windows or macOS.
+  - [x] Require nonempty, structurally valid output, compatible source timestamps and render characteristics, and corroborating source evidence. A unique filename match alone supplies insufficient provenance.
+  - [x] Reuse validated compatible JPEG thumbnails and video previews where identity is supported. Regenerate stale, corrupt, incompatible, and ambiguous outputs. Treat a shared PNG/JXR legacy thumbnail as ambiguous and never infer which source produced it.
+  - [x] Verify the reuse and regeneration decisions with real generated artifacts, including same-name files from a different library.
 - [ ] **2.3 Make migration automatic and restart-safe.**
-  - [ ] Migrate in bounded background batches. Publish and validate each replacement before considering retirement of its legacy object. Keep unpaired legacy orphans visible for separate confirmed management.
+  - [x] Migrate in bounded background batches. Publish and validate each replacement before considering retirement of its legacy object. Keep unpaired legacy orphans visible for separate confirmed management.
   - [ ] Verify interruption at publication and journal updates, repeated startup, offline or partial scans, native Linux and Docker state directories, and preserved settings, authentication, favorites and valid shares.
-- [ ] **2.4 Show migration progress and outcomes.**
-  - [ ] Report discovered entries, migrated entries, regeneration required, ambiguous, invalid, orphaned, failed, processed, and total in terminal logs and Settings. Explain which counters overlap.
-  - [ ] Verify counts reconcile across interruption and retry, unknown totals are shown correctly, and the gallery remains usable during migration.
+- [x] **2.4 Show migration progress and outcomes.**
+  - [x] Report discovered entries, migrated entries, regeneration required, ambiguous, invalid, orphaned, failed, processed, and total in terminal logs and Settings. Explain which counters overlap.
+  - [x] Verify counts reconcile across interruption and retry, unknown totals are shown correctly, and the gallery remains usable during migration.
+
+Linux Node 22 passed six migration fixtures, including extension collisions, explicit case semantics after relocation, an unrelated same-name capture under another root, byte-identical JPEG/MP4 imports, recovery after publication, transient failures and inventory changes. A read-only Docker mount supplied one real image for a separate disposable-copy test. Its thumbnail migrated and the original SHA-256 was unchanged. The amd64 packaged Docker smoke preserved the legacy JPEG, both originals, state files and relocated share through two runtime identities.
+
+The authenticated API fixture held a migration worker mid-check while login, capture browsing and progress reads succeeded. Headless Edge displayed both indeterminate and known progress totals from fixture API responses. The Linux amd64 Node 22 and 24 suites and the emulated ARM64 Node 24 suite passed 38/38 each. Native Linux confirmation of this revision is pending CI after an approved push.
 
 ## Phase 3 — Proper JPEG XR support
 

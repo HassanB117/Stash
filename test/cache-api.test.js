@@ -26,6 +26,18 @@ test('private media and confirmed category controls follow the current source an
     username: 'tester', passwordHash: bcrypt.hashSync('fixture-password', 4), capturesPath: captures, renderMode: 'software',
   }));
   Object.assign(process.env, { STASH_DATA_DIR: state, PREGENERATE_THUMBS: 'false', PORT: '0', SESSION_COOKIE_SECURE: 'false' });
+  const legacyDir = path.join(state, 'thumbs', game);
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'clip %23.jpg'), 'damaged legacy thumbnail');
+  const { migration } = require('../thumbs');
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const decide = migration.decide.bind(migration);
+  t.mock.method(migration, 'decide', async request => {
+    started.resolve();
+    await gate.promise;
+    return decide(request);
+  });
   const server = require('../server').startServer();
   t.after(() => new Promise(resolve => server.close(resolve)));
   if (!server.listening) await once(server, 'listening');
@@ -53,7 +65,21 @@ test('private media and confirmed category controls follow the current source an
   const get = (url, extra = {}) => fetch(base + url, { headers: { ...session, ...extra } });
   assert.equal((await get(thumb)).status, 404);
   assert.equal((await get(preview)).status, 404);
-  const stats = await (await get('/api/cache')).json();
+  await started.promise;
+  assert.equal((await (await get('/api/cache')).json()).migration.stage, 'checking');
+  const gallery = await (await get('/api/captures')).json();
+  assert.equal(gallery[game][0].path, relative);
+  gate.resolve();
+  await migration.pending;
+  // Startup publishes the cache survey asynchronously after the migration.
+  let stats;
+  for (let i = 0; i < 100; i++) {
+    stats = await (await get('/api/cache')).json();
+    if (!stats.pending) break;
+    await delay(25);
+  }
+  assert.equal(stats.migration.invalid, 1);
+  assert.equal(stats.migration.processed, stats.migration.total);
   assert.equal(stats.categories.thumbnail.count, 0);
   assert.equal(stats.orphanCount, null);
   assert.equal((await action('thumbnail', 'rebuild')).status, 200);

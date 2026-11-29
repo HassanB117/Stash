@@ -172,10 +172,31 @@ available replacements for the configured library. Both actions ask for
 confirmation. With background rendering enabled, later passes can refill a
 cleared category. Compatible image renditions are reserved for Phase 3.
 
-Stash keeps the v1.5.0 `thumbs/` tree for migration. The first v2 render can
-therefore require additional space. A missing library leaves its generated
-entries in place. Orphan counts will become available when the scanner can
-verify the mount and report a complete inventory.
+### Upgrading a v1.5.0 media cache
+
+Keep the old `thumbs/` directory inside your state volume. Stash inspects it
+in the background on startup and during periodic maintenance. A reusable JPEG
+or H.264 preview is copied into v2 after its filename, source revision, format,
+dimensions and decoded image content pass verification. Same-stem collisions,
+stale outputs, and uncertain matches go through normal background rendering.
+Disabling `PREGENERATE_THUMBS` still allows verified imports. Replacements then
+wait for an explicit rebuild or for background rendering to be enabled.
+
+Settings and server logs report discovered and processed entries. Migrated
+entries contain verified legacy bytes. Invalid and ambiguous entries are
+subsets of those requiring regeneration. Ready counts entries for which every
+candidate already has a validated replacement. Failed checks retry on a later
+pass. Unmatched files remain available for review. Confirmed orphan counts
+await mount-aware inventory in Phase 6.
+
+Migration retains the legacy tree for rollback, including after successful
+publication. Allow space for both trees. Keep `media-cache-v2/migration-v1/`
+with the cache when restarting or moving the state volume. If the library is
+offline or changes during inspection, Stash defers decisions until a later pass.
+When relocating from a filesystem whose case behavior you have verified, the
+relocation script accepts `--legacy-case sensitive` or `--legacy-case insensitive`
+with `--apply`. With unknown case behavior, case-only matches are held for
+regeneration.
 
 ### JPEG XR thumbnails
 

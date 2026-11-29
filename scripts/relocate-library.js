@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { isPathInside, resolveCaptureFileAtRoot } = require('../lib/validation');
+const { libraryIdentity } = require('../lib/cache-identity');
 const { writeJsonFileSync } = require('../lib/state-files');
 
 function readStateFile(file, type, fallback) {
@@ -38,8 +39,11 @@ function exactCapturePath(relative, root) {
   return realFile && path.relative(root, realFile) === relative ? realFile : null;
 }
 
-function relocateLibrary(stateDir, captures, { oldRealRoot, apply = false } = {}) {
+function relocateLibrary(stateDir, captures, { oldRealRoot, legacyCase, apply = false } = {}) {
   if (!path.isAbsolute(captures)) throw new Error('--captures must be an absolute Linux capture path');
+  if (legacyCase !== undefined && !['sensitive', 'insensitive'].includes(legacyCase)) {
+    throw new Error('--legacy-case must be sensitive or insensitive');
+  }
   const stateRoot = fs.realpathSync.native(stateDir);
   const targetRoot = fs.realpathSync.native(captures);
   if (!fs.statSync(targetRoot).isDirectory()) throw new Error('--captures must point to a directory');
@@ -97,6 +101,14 @@ function relocateLibrary(stateDir, captures, { oldRealRoot, apply = false } = {}
   });
 
   if (apply) {
+    if (legacyCase) {
+      const directory = fs.lstatSync(path.join(stateRoot, 'thumbs'), { bigint: true });
+      if (!directory.isDirectory()) throw new Error('Expected a legacy thumbs directory');
+      writeJsonFileSync(path.join(stateRoot, 'legacy-cache-origin.json'), {
+        version: 1, namespace: libraryIdentity(targetRoot).namespace, legacyCase,
+        directory: [directory.dev, directory.ino].map(String),
+      });
+    }
     // Write the root last so an interrupted run can use the old configuration
     // again. Already-remapped shares and favorites are harmless on retry.
     if (result.sharesRemapped) writeJsonFileSync(sharesPath, shares);
@@ -112,11 +124,12 @@ function main() {
   const { values } = parseArgs({ options: {
     captures: { type: 'string' },
     'old-real-root': { type: 'string' },
+    'legacy-case': { type: 'string' },
     apply: { type: 'boolean' },
     help: { type: 'boolean' },
   } });
   if (values.help || !values.captures) {
-    console.log('Usage: node scripts/relocate-library.js --captures /new/captures [--old-real-root PATH] [--apply]');
+    console.log('Usage: node scripts/relocate-library.js --captures /new/captures [--old-real-root PATH] [--legacy-case sensitive|insensitive] [--apply]');
     console.log('Uses STASH_DATA_DIR. Stop Stash and back up its state before applying on the destination host.');
     if (!values.help) process.exitCode = 1;
     return;
@@ -124,7 +137,7 @@ function main() {
   const { DATA_DIR, assertSupportedHost } = require('../lib/runtime');
   assertSupportedHost();
   const result = relocateLibrary(DATA_DIR, values.captures, {
-    oldRealRoot: values['old-real-root'],
+    oldRealRoot: values['old-real-root'], legacyCase: values['legacy-case'],
     apply: values.apply,
   });
   console.log(values.apply ? 'Library path updated.' : 'Preview only. Add --apply to update the library path.');

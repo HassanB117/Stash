@@ -927,12 +927,23 @@
     return (bytes / 1048576).toFixed(1) + ' MiB';
   }
 
+  let cacheStatsLoading = false;
   async function loadCacheStats() {
+    if (cacheStatsLoading) return;
+    cacheStatsLoading = true;
     const target = $('cacheStats');
     try {
       const response = await fetch('/api/cache');
       if (!response.ok) throw new Error();
       const stats = await response.json();
+      const m = stats.migration;
+      if (m) {
+        $('migrationStats').textContent = 'Legacy migration · ' + m.stage + ' · ' + m.processed + '/' +
+          (m.total === null ? '?' : m.total) + ' processed · ' + m.discovered + ' discovered · ' +
+          m.migrated + ' migrated · ' + m.regenerationRequired + ' require regeneration (' +
+          m.replacementsReady + ' ready, ' + m.ambiguous + ' ambiguous, ' + m.invalid + ' invalid) · ' +
+          m.unmatched + ' unmatched · confirmed orphans ' + (m.orphaned ?? 'unknown') + ' · ' + m.failed + ' failed';
+      }
       if (stats.pending) { target.textContent = 'Waiting for the first cache measurement'; return; }
       const group = stats.categories[$('cacheCategory').value];
       const orphans = stats.orphanCount === null ? 'Orphans awaiting verified inventory' :
@@ -941,7 +952,12 @@
         cacheSize(stats.totalBytes) + ' · Temporary ' + cacheSize(stats.temporaryBytes) +
         ' · Legacy ' + cacheSize(stats.legacyBytes) + ' · ' + orphans;
     } catch { target.textContent = 'Cache statistics unavailable'; }
+    finally { cacheStatsLoading = false; }
   }
+
+  setInterval(() => {
+    if (!document.hidden && settingsModal.classList.contains('open')) loadCacheStats();
+  }, 5000);
 
   $('cacheCategory').addEventListener('change', loadCacheStats);
   async function manageCache(action) {

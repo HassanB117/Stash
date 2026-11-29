@@ -18,7 +18,7 @@ const {
 } = require('./lib/runtime');
 const { libraryIdentity, requireSeparateStorage, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
-const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, maintainCache } = require('./thumbs');
+const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, maintainCache, migrateLegacy, migration } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   isPathInside,
@@ -823,11 +823,15 @@ async function renderLibrary(options = {}) {
   const store = getCache();
   const generations = new Map(store.generations);
   const currentRoot = () => loadConfig()?.capturesPath === root;
-  if (options.maintenance) await maintainCache(root);
-  else store.prepare(libraryIdentity(root));
+  if (options.maintenance) {
+    await migrateLegacy(root, currentRoot, generations);
+    if (!currentRoot()) return;
+    await maintainCache(root);
+  } else store.prepare(libraryIdentity(root));
   const snapshot = await getCapturesSnapshot(true);
   if (currentRoot()) {
     await pregenerate(snapshot, root, { ...options, generations, currentRoot });
+    await migration.refresh(store);
     await store.survey();
   }
 }
@@ -839,14 +843,18 @@ function queueLibrary(options) {
 function queueMaintenance() {
   if (!isConfigured()) return;
   if (PREGENERATE_THUMBS) queueLibrary({ limit: PREGENERATE_THUMBS_LIMIT, maintenance: true });
-  else maintainCache(loadConfig().capturesPath).catch(err => term.logWarn('cache', err.message));
+  else {
+    const root = loadConfig().capturesPath;
+    migrateLegacy(root, () => loadConfig()?.capturesPath === root).then(() => maintainCache(root))
+      .catch(err => term.logWarn('cache', err.message));
+  }
 }
 
 app.get('/api/cache', requireAuth, fileMetaLimiter, (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const snapshot = getCache().stats;
-  if (!snapshot) return res.status(202).json({ pending: true });
-  res.json({ ...snapshot.value, measuredAt: snapshot.at });
+  if (!snapshot) return res.status(202).json({ pending: true, migration: migration.status });
+  res.json({ ...snapshot.value, measuredAt: snapshot.at, migration: migration.status });
 });
 
 app.post('/api/cache/:category/:action', requireAuth, mutationLimiter, requireCsrf, async (req, res) => {

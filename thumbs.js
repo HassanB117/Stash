@@ -6,7 +6,7 @@ const { randomUUID } = require('crypto');
 const os = require('node:os');
 const { BackgroundJobs } = require('./lib/background-jobs');
 const { MediaCache } = require('./lib/media-cache');
-const { libraryIdentity, describeSource, sourceSignature, cacheEntry } = require('./lib/cache-identity');
+const { libraryIdentity, describeSource, withPinnedSource, cacheEntry } = require('./lib/cache-identity');
 const { execFile } = require('child_process');
 const term = require('./term');
 const { decodeJpegXr, JPEG_XR_TEST_IMAGE } = require('./lib/jpeg-xr');
@@ -402,6 +402,15 @@ async function makeVideoPreview(src, dest) {
 }
 
 // ── Background cache work ───────────────────────────────────────────────
+const { Migration } = require('./lib/cache-migration');
+const migration = new Migration();
+
+function migrateLegacy(root, currentRoot, generations) {
+  return migration.run({ store: getCache(), root, currentRoot, generations, entryFor,
+    runJob: (key, work) => jobs.schedule(key, work),
+    log: status => term.logInfo('migration', JSON.stringify(status)) });
+}
+
 const jobs = new BackgroundJobs(PREGENERATE_CONCURRENCY, RENDER_FAILURE_BACKOFF_MS);
 let cache;
 
@@ -440,16 +449,9 @@ async function renderEntry(store, library, root, entry, generation, currentRoot)
     } catch { return false; }
   };
   if (!current()) return false;
-  return store.publish(entry, generation, async (output, tmpDir) => {
-    const original = path.join(library.real, entry.source.relative);
-    const fd = fs.openSync(original, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    try {
-      // FFmpeg and the external decoder read this pinned inode across a rename.
-      const source = '/proc/' + process.pid + '/fd/' + fd;
-      const signature = sourceSignature(fs.fstatSync(fd, { bigint: true }));
-      if (fs.realpathSync.native(source) !== original || signature.join('/') !== entry.source.signature.join('/')) {
-        throw new Error('Capture changed before rendering');
-      }
+  return store.publish(entry, generation, (output, tmpDir) =>
+    withPinnedSource(library, entry.source, async source => {
+      const original = entry.source.relative;
       if (entry.category === 'preview') return (await makeVideoPreview(source, output)).encoder;
       if (/\.(mp4|webm|mov)$/i.test(original)) {
         await makeVideoThumb(source, output);
@@ -462,8 +464,7 @@ async function renderEntry(store, library, root, entry, generation, currentRoot)
         finally { fs.unlinkSync(input); }
       }
       return await makeImageThumb(source, output, { tmpDir });
-    } finally { fs.closeSync(fd); }
-  }, current);
+    }), current);
 }
 
 async function pregenerate(capturesMap, root, { limit = Infinity, category, currentRoot = () => true,
@@ -522,6 +523,8 @@ function getImageMeta(src) {
 
 module.exports = {
   getCache,
+  migration,
+  migrateLegacy,
   maintainCache,
   lookup,
   setRenderMode,
