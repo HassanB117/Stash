@@ -23,8 +23,7 @@ stay on your disk.
   metadata. Rendering failure backoff prevents a bad file from monopolizing work.
 - **Selective sharing:** make an expiring public link for one capture, without
   exposing the rest of your archive.
-- **Run anywhere:** Windows, Linux, and macOS are native targets. Docker is
-  supported for Linux-based deployments.
+- **Docker-first hosting:** Run the Linux container or install on native Linux.
 
 | Area | Included |
 | --- | --- |
@@ -38,10 +37,25 @@ stay on your disk.
 
 ## Start in minutes
 
-### Native Windows, Linux, or macOS
+### Docker (recommended)
 
-Install Node.js 22 or newer and make sure **ffmpeg** and **ffprobe** are
-available on PATH.
+The x86-64 and ARM64 images use Node 24 on Debian and include FFmpeg, FFprobe and a
+JPEG XR decoder. Stash runs as a non-root process, keeps state in a named volume,
+and mounts captures read-only.
+
+~~~bash
+CAPTURES_PATH=/absolute/path/to/captures docker compose up -d
+docker compose logs -f
+~~~
+
+Open http://localhost:7117, retrieve the first-run token from the logs, and
+enter <code>/captures</code> as the capture path in setup.
+
+### Native Linux
+
+Install Node.js 22 or newer and put **ffmpeg** and **ffprobe** on the service's
+`PATH`. Install your distribution's FFmpeg package, such as `sudo apt install
+ffmpeg` on Debian or Ubuntu. Then run:
 
 ~~~bash
 npm ci
@@ -49,64 +63,21 @@ npm run doctor
 npm start
 ~~~
 
-Open http://localhost:7117. On a new installation, Stash prints a one-time
-setup token in the terminal. Enter it in the setup wizard, then choose a
-username, password, capture folder, and rendering preference.
+Open http://localhost:7117 and enter the token printed in the terminal. Choose
+credentials, the absolute library path and a rendering preference. Keep the
+library and state directory separate. Login, browsing and original-file sharing
+work without media tools. Generated media and probe-based metadata require them.
 
-Stash never moves, renames, uploads, or changes your originals. It keeps
-configuration, favorites, shares, sessions, thumbnails, and previews in a
-separate state directory.
+### Hosting compatibility
 
-### Media tools
+Starting with v1.6.0, **native Windows and macOS hosting is discontinued**. Windows
+and macOS desktop browsers and mobile browsers can still access a running server.
+Docker Desktop may run the Linux container with a shared capture folder. See the
+roadmap for verified combinations, and expect GPU support to depend on the host,
+drivers and Docker runtime. Captures from game consoles, Windows and other
+systems can still be imported and browsed on a Linux server.
 
-Verify the media tools after installation:
-
-~~~bash
-ffmpeg -version
-ffprobe -version
-~~~
-
-Common Linux installs:
-
-~~~bash
-# Debian / Ubuntu
-sudo apt install ffmpeg
-
-# Fedora
-sudo dnf install ffmpeg
-
-# Arch
-sudo pacman -S ffmpeg
-~~~
-
-On macOS, Homebrew users can install ffmpeg with <code>brew install ffmpeg</code>.
-On Windows, install a trusted ffmpeg build and add its <code>bin</code>
-directory to PATH.
-
-Missing media tools do not block login, browsing, setup, or sharing. Features
-that require them provide a clear error and can recover once the tools are
-installed.
-
-## Docker
-
-The Docker image uses Node 24 Alpine and contains ffmpeg. It runs Stash as a
-non-root process, stores state in a named volume, and mounts captures read-only.
-
-~~~bash
-# Linux / macOS shell
-CAPTURES_PATH=/absolute/path/to/captures docker compose up -d
-docker compose logs -f
-~~~
-
-~~~powershell
-# PowerShell
-$env:CAPTURES_PATH = 'C:\Captures'
-docker compose up -d
-docker compose logs -f
-~~~
-
-Open http://localhost:7117, retrieve the first-run token from the logs, and
-enter <code>/captures</code> as the capture path in setup.
+## Docker configuration
 
 ### Docker permissions
 
@@ -145,10 +116,13 @@ docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.vaapi.yml up -d --build
 ~~~
 
-For VAAPI, Stash checks every mounted <code>/dev/dri/renderD*</code> device and
-only advertises it after a synthetic encode succeeds. **VAAPI_DEVICE** selects a
-specific device; **VIDEO_GID** and **RENDER_GID** override detected group IDs.
-Hardware failure is never fatal: software rendering stays available.
+The NVIDIA setup requires a working host driver and a configured NVIDIA container
+runtime. AMD and Intel commonly use VAAPI. Stash checks each mounted
+`/dev/dri/renderD*` candidate with a real encode. `VAAPI_DEVICE` selects a device.
+`VIDEO_GID` and `RENDER_GID` can add device-group access when it differs from the
+detected groups. The image includes the Intel media driver on x86-64. ARM64
+acceleration depends on the board, host driver, device nodes and FFmpeg build.
+Software rendering remains available whenever a hardware path is unavailable.
 
 ## Library structure
 
@@ -178,32 +152,44 @@ Stash recommends hardware only after a real encoder test. Use setup or Settings
 to choose software or a tested encoder. Encoder probes have a five-minute cache,
 so a newly installed tool or changed device is discovered without a restart.
 
-| Platform | Encoder candidates |
-| --- | --- |
-| Windows | NVENC, AMD AMF, Intel QSV |
-| Linux | NVENC, VAAPI, Intel QSV, AMD AMF |
-| macOS | VideoToolbox |
+Linux candidates include NVIDIA NVENC, AMD or Intel VAAPI, Intel QSV, and AMD AMF
+when supported by the installed Linux driver and FFmpeg build. Stash offers
+encoders only after testing them. A saved encoder unavailable on the new host
+falls back to automatic selection and then software.
 
-VideoToolbox uses compatible H.264 output at 1 Mbps with yuv420p. JPEG XR first
-uses ffmpeg everywhere; Windows may fall back to WIC. Linux and macOS need an
-ffmpeg build with a JPEG XR decoder for generated thumbnails.
+### JPEG XR thumbnails
+
+Stash tries FFmpeg first, then `JxrDecApp`. The Docker image bundles a pinned,
+checksum-verified build of the maintained jxrlib fork and includes its license.
+For a native Linux install, put a trusted compatible `JxrDecApp` on the service's
+`PATH`, or build the same revision. A C compiler, `make`, `curl` and `sha256sum`
+are needed at build time. Build tools stay out of the runtime image.
+
+~~~bash
+# Debian or Ubuntu build prerequisites
+sudo apt install build-essential curl ca-certificates
+sh scripts/build-jpeg-xr.sh "$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+npm run doctor
+~~~
+
+Use a decoder build with current security fixes. The Debian security tracker
+lists open vulnerabilities for its older packaged `jxrlib` source. Doctor
+actually decodes a fixture and reports which path worked. A failed JPEG XR
+decode leaves the original available and follows the rendering retry backoff.
+[Pinned decoder source](https://github.com/mircomir/jxrlib/tree/0e9a58411bc876a2737963c54748cfc40744a326) · [Debian security tracker](https://security-tracker.debian.org/tracker/source-package/jxrlib)
 
 ## State and environment
 
-By default state lives in <code>data/</code> beside the app. Existing
-installations therefore need no migration. Set **STASH_DATA_DIR** to an
-absolute writable directory for service-style deployments:
-
-~~~powershell
-$env:STASH_DATA_DIR = 'C:\Users\Alex\AppData\Local\Stash'
-npm start
-~~~
+Native Linux defaults to `data/` beside the app. Set `STASH_DATA_DIR` to an
+absolute writable directory for a service install. Docker stores state and
+generated media in `/app/data`. Keep that volume when recreating the container.
 
 ~~~bash
 STASH_DATA_DIR=/var/lib/stash npm start
 ~~~
 
-On POSIX, state directories are created with private permissions.
+State directories are created with private permissions.
 
 | Variable | Default | Description |
 | --- | ---: | --- |
@@ -224,10 +210,51 @@ On POSIX, state directories are created with private permissions.
 | **PREGENERATE_THUMBS_LIMIT** | unlimited | Files per pregeneration pass |
 | **PREGENERATE_CONCURRENCY** | 3 | Workers, clamped to 1-8 |
 | **RENDER_FAILURE_BACKOFF_MS** | 1800000 | Retry delay for failed render |
+| **VAAPI_DEVICE** | Auto-detect | Override the Linux VAAPI render node |
+| **VIDEO_GID** / **RENDER_GID** | Detected | Additional device-group IDs for Docker's runtime user |
 | **NO_COLOR** | unset | Disable colored terminal logs |
 
 Environment values override UI settings. The UI marks managed fields and asks
 for a server restart after saved server-setting changes.
+
+## Move a v1.5.0 library to Linux or Docker
+
+1. Stop the old Stash instance and back up the entire active state directory.
+   Transfer a copy of the backup and keep the original captures' folder structure,
+   filenames and case. The backup includes credentials, session state, favorites,
+   shares and generated media. Keep it private.
+2. On Linux, restore that copy into a writable, separate `STASH_DATA_DIR`. For
+   Docker, point `CAPTURES_PATH` at the restored captures and copy the backed-up
+   state into the project's empty `stash-data` volume mounted at `/app/data`.
+   Use the same Compose project for restore and startup.
+3. Preview the relocation, then repeat with `--apply` after verifying the target.
+   For native Linux, use the new absolute capture path. For Docker, use `/captures`.
+
+~~~bash
+STASH_DATA_DIR=/var/lib/stash node scripts/relocate-library.js --captures /srv/captures
+STASH_DATA_DIR=/var/lib/stash node scripts/relocate-library.js --captures /srv/captures --apply
+~~~
+
+~~~bash
+export CAPTURES_PATH=/srv/captures
+docker compose build stash
+# Restore into an empty state volume while the app is stopped.
+docker compose run --rm --no-deps --user 0 --entrypoint /bin/sh \
+  --volume /srv/stash-state-backup:/backup:ro stash -c 'cp -a /backup/. /app/data/'
+docker compose run --rm --no-deps stash node scripts/relocate-library.js --captures /captures
+docker compose run --rm --no-deps stash node scripts/relocate-library.js --captures /captures --apply
+docker compose up -d
+~~~
+
+If the old capture root was an alias such as a mapped drive, supply the old
+canonical root recorded by Stash as `--old-real-root PATH` on both runs. The
+command remaps existing unexpired shares whose stored paths agree with that
+root and a matching original in the destination. It preserves token and expiry.
+Unresolved records remain in state. Restore missing files or correct the root
+mapping before retrying. If `--apply` already changed the root and a retry needs
+the original mapping, supply the old root explicitly. Existing URLs need their
+original hostname to continue reaching Stash. If the browser origin changed,
+sign in again.
 
 ## Secure sharing
 
@@ -262,17 +289,20 @@ npm test            # unit and API tests
 npm run verify      # check plus tests
 npm run doctor      # runtime, paths, media tools, and encoders
 npm run smoke:media # temporary software thumbnail, preview, and metadata test
+npm run smoke:media -- --require-jpeg-xr
 ~~~
 
-Doctor exits nonzero for unsupported Node, malformed configuration,
-inaccessible state or captures, and missing media tools. Missing hardware is a
-warning because software rendering is a complete fallback.
+Doctor exits nonzero on unsupported native hosts, unsupported Node versions,
+inaccessible state or captures, malformed configuration or missing FFmpeg tools.
+Missing hardware or JPEG XR decoding produces a warning. For GPU problems, run
+doctor as the account that runs Stash or inside the container, verify device
+group access, and check the Settings hardware selection. Choose software while
+working on the driver setup. On a moved library, check `CAPTURES_PATH`, the
+configured in-container `/captures` path, and `PUID`/`PGID` before retrying setup.
 
-CI runs on Windows, Ubuntu, and macOS with Node 22 and 24. Every platform runs
-ffmpeg-backed checks, doctor, tests, and the software media smoke test. Ubuntu
-also builds and runs the container with default and custom runtime identities.
-GPU checks remain manual: NVENC, AMF, and QSV on Windows; VAAPI and NVENC on
-Linux; and VideoToolbox on macOS.
+CI is configured for Linux x86-64 and ARM64 on Node 22 and 24, and for Docker
+media, health, runtime identity, read-only originals and persistence checks.
+Actual GPU capability checks require hardware and are recorded separately.
 
 ## Reset setup
 

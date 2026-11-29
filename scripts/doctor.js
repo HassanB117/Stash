@@ -10,6 +10,7 @@ async function main() {
   let runtime;
   try {
     runtime = require('../lib/runtime');
+    runtime.assertSupportedHost();
   } catch (err) {
     line('FAIL', 'runtime configuration', err.message);
     process.exitCode = 1;
@@ -75,12 +76,17 @@ async function main() {
 
   if (mediaTools.ffmpeg.available) {
     try {
-      const { getRenderCapabilities } = require('../thumbs');
+      const { getRenderCapabilities, probeJpegXr } = require('../thumbs');
       const caps = await getRenderCapabilities({ force: true });
       if (caps.available.length > 0) {
         line('OK', 'hardware encoders', caps.available.map((item) => item.label).join(', '));
       } else {
         line('WARN', 'hardware encoders', 'none detected; software rendering remains available');
+      }
+      try {
+        line('OK', 'JPEG XR thumbnails', `fixture decoded using ${await probeJpegXr()}`);
+      } catch (err) {
+        line('WARN', 'JPEG XR thumbnails', err.message);
       }
     } catch (err) {
       line('WARN', 'hardware encoders', `probe failed (${err.message})`);

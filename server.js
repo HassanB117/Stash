@@ -11,19 +11,24 @@ const term = require('./term');
 const {
   DATA_DIR,
   assertDirectoryWritable,
+  assertSupportedHost,
   assertSupportedNodeVersion,
   ensurePrivateDirectory,
   getPlatformInfo,
 } = require('./lib/runtime');
+const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
 const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, clearVideoPreviews, thumbAbsPath, previewAbsPath } = require('./thumbs');
 const {
+  ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   isPathInside,
   normalizeSiteUrl: normalizeSiteUrlValue,
   resolveSafeRelPath,
+  resolveCaptureFileAtRoot,
   validatePassword: validatePasswordValue,
 } = require('./lib/validation');
 
 assertSupportedNodeVersion();
+assertSupportedHost();
 
 const app = express();
 app.disable('x-powered-by');
@@ -155,7 +160,6 @@ const FAVORITES_FILE = path.join(DATA_DIR, 'favorites.json');
 const SESSION_SECRET_FILE = path.join(DATA_DIR, 'session.secret');
 const SESSION_DIR = path.join(DATA_DIR, 'sessions');
 const SETUP_TOKEN_FILE = path.join(DATA_DIR, 'setup.token');
-const ALLOWED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.webm', '.mov', '.jxr', '.avif', '.heic', '.heif']);
 const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
 const SHARE_TOKEN_RE = /^[a-f0-9]{64}$/i;
 const MAX_REL_PATH_LENGTH = readPositiveIntEnv('MAX_REL_PATH_LENGTH', 4096);
@@ -183,20 +187,6 @@ function pruneFileMetaCache() {
     const oldestKey = fileMetaCache.keys().next().value;
     fileMetaCache.delete(oldestKey);
   }
-}
-
-function writePrivateFileSync(filePath, contents, options = {}) {
-  fs.writeFileSync(filePath, contents, Object.assign({ mode: 0o600 }, options));
-  try { fs.chmodSync(filePath, 0o600); } catch {}
-}
-
-function writeJsonFileSync(filePath, value, pretty = false) {
-  const suffix = `${process.pid}.${Date.now()}.${crypto.randomBytes(6).toString('hex')}`;
-  const tmpPath = `${filePath}.${suffix}.tmp`;
-  const json = JSON.stringify(value, null, pretty ? 2 : 0);
-  writePrivateFileSync(tmpPath, json);
-  fs.renameSync(tmpPath, filePath);
-  try { fs.chmodSync(filePath, 0o600); } catch {}
 }
 
 function safeCompareSecret(supplied, expected) {
@@ -597,18 +587,9 @@ function sanitizeRelPath(relPath, cfg) {
 
 function resolveCaptureFile(relPath, cfg) {
   cfg = cfg || loadConfig();
-  const fullPath = sanitizeRelPath(relPath, cfg);
-  if (!fullPath || !ALLOWED_EXT.has(path.extname(fullPath).toLowerCase())) return null;
-  try {
-    const stat = fs.statSync(fullPath);
-    if (!stat.isFile()) return null;
-    const capturesReal = fs.realpathSync.native(path.resolve(cfg.capturesPath));
-    const fileReal = fs.realpathSync.native(fullPath);
-    if (!isPathInside(capturesReal, fileReal)) return null;
-    return fileReal;
-  } catch {
-    return null;
-  }
+  return resolveCaptureFileAtRoot(relPath, cfg?.capturesPath, {
+    maxRelPathLength: MAX_REL_PATH_LENGTH,
+  });
 }
 
 function canonicalCaptureRelPath(fullPath, cfg) {
@@ -620,17 +601,20 @@ function canonicalCaptureRelPath(fullPath, cfg) {
 }
 
 function resolveSharedFile(row) {
-  let fullPath = null;
   if (row.abs_path && typeof row.abs_path === 'string') {
-    fullPath = path.resolve(row.abs_path);
+    if (!path.isAbsolute(row.abs_path)) return null;
+    const fullPath = row.abs_path;
     if (!ALLOWED_EXT.has(path.extname(fullPath).toLowerCase())) return null;
     try {
       const stat = fs.statSync(fullPath);
       if (!stat.isFile()) return null;
       const fileReal = fs.realpathSync.native(fullPath);
       if (row.root_real_path && typeof row.root_real_path === 'string') {
+        if (!path.isAbsolute(row.root_real_path)) return null;
         const rootReal = fs.realpathSync.native(row.root_real_path);
         if (!isPathInside(rootReal, fileReal)) return null;
+      } else if (fileReal !== resolveCaptureFile(row.file_path)) {
+        return null;
       }
       return fileReal;
     } catch {
@@ -1068,7 +1052,7 @@ app.post('/api/config/render-mode', requireAuth, mutationLimiter, requireCsrf, a
     try {
       const removed = await clearVideoPreviews();
       term.logInfo('render', `${term.badge('RESET', 'warn')} cleared ${removed} cached preview(s); regenerating with ${mode}`);
-      pregenerate(await getCapturesSnapshot(true), sanitizeRelPath);
+      pregenerate(await getCapturesSnapshot(true), resolveCaptureFile);
     } catch (err) {
       term.logError('render', `regenerate after mode switch failed: ${err.message}`);
     }
@@ -1347,11 +1331,11 @@ function startServer() {
       setRenderMode(normalizeRenderMode(cfg.renderMode), normalizeHardwareDevice(cfg.hardwareDevice));
       if (PREGENERATE_THUMBS) {
         (async () => {
-          try { pregenerate(await getCapturesSnapshot(true), sanitizeRelPath, PREGENERATE_THUMBS_LIMIT); }
+          try { pregenerate(await getCapturesSnapshot(true), resolveCaptureFile, PREGENERATE_THUMBS_LIMIT); }
           catch (err) { term.logError('startup', `initial scan failed: ${err.message}`); }
         })();
         const pregenerateTimer = setInterval(async () => {
-          try { pregenerate(await getCapturesSnapshot(true), sanitizeRelPath, PREGENERATE_THUMBS_LIMIT); }
+          try { pregenerate(await getCapturesSnapshot(true), resolveCaptureFile, PREGENERATE_THUMBS_LIMIT); }
           catch (err) { term.logError('pregen', `scan failed: ${err.message}`); }
         }, 5 * 60 * 1000);
         pregenerateTimer.unref();

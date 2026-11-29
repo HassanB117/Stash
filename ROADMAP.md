@@ -1,0 +1,289 @@
+# Stash v1.6.0 — Library Reliability Update
+
+- **Release status** — Phase 0 is complete within the approved verification scope. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 5 of 52 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 0 complete. Phase 1 is next and awaits authorization.
+
+Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
+
+Check a subtask immediately after implementing and verifying it. Record the command, fixture, result, or CI run in the relevant phase. Check a numbered work item only after all its subtasks and acceptance criteria pass. Record changes in scope and keep unresolved requirements visible. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [AGENTS.md](AGENTS.md) for repo conventions.
+
+## Preparation checklist and baseline
+
+- [x] Inventory the tracked repository and trace setup, state, authentication, sharing, scanning, rendering, serving, metadata, and browser refresh.
+- [x] Review deployment, CI, tests, and the existing dependency lock. Run the local v1.5.0 baseline in disposable state with synthetic media.
+- [x] Assess legacy provenance, JPEG XR decoder options, HDR conversion, filename timestamps, and phase dependencies. Record remaining verification needs below.
+- [x] Verify the three preparation documents, phase coverage, local links and the scope of the working-tree changes. Confirmed all 12 phase headings and 52 unchecked numbered work items after the Linux/Docker planning update.
+
+The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Linux and Docker baseline before platform cleanup and verifies it again after the change.
+
+| Historical v1.5.0 check | Result on Windows x64, Node 26.13.0 |
+| --- | --- |
+| `npm ci` | Locked dependencies installed |
+| `npm run verify` | 16 JavaScript files checked. 20 tests passed, 1 POSIX-only symlink test skipped, 0 failed. The API test required loopback access outside the default sandbox. |
+| `npm run doctor` | Passed with isolated, unconfigured state. FFmpeg and FFprobe detected. AMD AMF passed its synthetic probe. NVENC and QSV did not pass on this host. |
+| `npm run smoke:media` | Passed. Generated a software JPEG thumbnail and H.264 preview and probed the synthetic clip. |
+| Exploratory cache check | Confirmed same-stem PNG, JPEG XR and MP4 share a thumbnail path, and same-stem MP4 and WebM share a preview path. The check wrote no media. |
+| Exploratory JPEG XR check | Generated a 16×16 SDR JPEG XR in a temporary directory using Windows WIC. This build of FFmpeg failed direct decoding. The existing Stash WIC path produced a 16×16 JPEG verified by FFprobe. |
+| `docker compose config --quiet` | Passed for the base, NVIDIA and VAAPI Compose configurations. Docker's Linux engine was unavailable during that audit. |
+
+**Phase 0 baseline:** Built the unmodified v1.5.0 Alpine image on Docker Desktop's Linux amd64 engine. In the image with the original tests copied in, `npm run verify` passed 21/21 tests on Node 24.22.3. `npm run doctor` and `npm run smoke:media` passed with software rendering. No working GPU was exposed to that container. This verifies v1.5.0 in Linux containers, with native-host and ARM64 checks recorded separately.
+
+**Phase 0 package and media findings:** Alpine and Debian prototypes both decoded the synthetic JPEG XR fixture using the pinned fork. Alpine's FFmpeg exposed VAAPI and QSV on amd64. The Debian build also exposed NVENC, so the final image uses Debian Trixie Slim to preserve that Docker path. Docker reported 831.7 MB for the v1.5.0 amd64 image and 1,012.5 MB for the Phase 0 amd64 image, an increase of about 181 MB. The bundled decoder comes from a pinned source build because the older Debian `libjxr-tools` source has open vulnerabilities. `npm audit --omit=dev` reported zero after compatible Express 4 lockfile updates. [Debian decoder security tracker](https://security-tracker.debian.org/tracker/source-package/jxrlib)
+
+| Phase 0 local verification | Result |
+| --- | --- |
+| `npm run verify` and `npm run doctor` | 23/23 tests passed on Linux amd64 in containers with Node 22.23.5 and Node 24.22.3, and on emulated arm64 with Node 24.22.3. Doctor decoded the real SDR fixture. |
+| `sh scripts/docker-smoke.sh IMAGE` | Passed for Debian amd64 and Debian arm64 under local emulation. Checks cover software fallback, real JPEG XR and MP4 output, original checksums, read-only mounts, default and custom runtime IDs, supplemental device groups, state persistence and download of a relocated share. |
+| CI and Compose configuration | `actionlint` passed. `docker compose config --quiet` passed for the base, NVIDIA and VAAPI configurations. Native hosted jobs await execution. |
+| Native Linux Mint 22.3 x86-64 | The v1.5.0 baseline passed 21/21 tests, doctor and the software media smoke on Node 24. Phase 0 passed 23/23 tests on both Node 22.23.5 and 24.22.3, plus doctor and the real JPEG XR and software video smoke tests on each version. |
+| Physical Linux GPU verification | Skipped for Phase 0 with maintainer approval. The verification account lacked access to the Intel HD Graphics 530 render device. The detected GeForce GTX 950M had no active driver or device node. The Docker configuration, encoder probes, and software fallback were verified separately. |
+
+## Dependencies and execution order
+
+| Order | Dependencies and handoff |
+| --- | --- |
+| 0. Platform consolidation | Establish Linux/Docker baselines and v1.5.0 relocation fixtures. Qualify packaging and decoder alternatives, then simplify the runtime, validate container and native Linux behavior, and document the breaking hosting change and migration. Complete all Phase 0 gates before starting any Phase 1–11 implementation. |
+| 1. Cache architecture | Starts after Phase 0 passes. Define source and library identity, output publication, validation, job identity, and cache categories. Coordinate scan completeness with Phase 6. Phase 1 can test cleanup guards with injected scan outcomes. |
+| 2. Migration | Uses Phase 0's host-relocation contract and Phase 1 keys, validators, and jobs. Enable automatic orphan decisions only after Phase 6 supplies trustworthy inventory and availability. Expose migration state for Phase 8. |
+| 3. JPEG XR | Builds on the Linux/Docker decoder and functional smoke test established in Phase 0 and the Phase 1 rendition cache and jobs. Validate SDR and HDR behavior, add full-size rendition handling and token-scoped delivery, and provide evidence for Phase 4. |
+| 4. Grouping | Uses verified dimensions and dates from Phase 3 and the reusable parts of Phases 5 and 7. Implement the physical-to-logical projection early, then verify grouping with those inputs. |
+| 5. Capture dates | Filename fixtures and timezone rules can be validated independently. Embedded fallback uses the Phase 7 probe service. Date and grouping changes feed the Phase 6 revision. |
+| 6. Refresh | Uses shared source signatures and logical records. Establishes the complete-scan contract for Phase 1 and 2 cleanup and publishes inventory changes to the queue. |
+| 7. Metadata | Extract the bounded probe service early for Phases 3–5. Finish routes and the mobile lightbox once the logical records stabilize. |
+| 8. Dashboard | Consumes real scanner, migration, queue, decoder, metadata, cleanup, and cache statistics. |
+| 9–11. Hardening and release | Add regression tests incrementally. Measure the v1.5.0 baseline before significant optimization. Complete security review, Linux and Docker compatibility tests, browser checks, docs, and versioning before release approval. |
+
+## Phase 0 — Platform Consolidation and Codebase Cleanup
+
+- [x] **0.1 Audit and simplify platform-specific code.**
+  - [x] Inventory runtime and startup, filesystem handling, media subprocesses, encoder selection, diagnostics, frontend capability labels, Docker packaging, dependencies, tests, and CI for native Windows and macOS branches or assumptions. Verified against `git ls-files` and `git grep` for platform symbols. See the Phase 0 file inventory in `ARCHITECTURE.md`.
+  - [x] Remove Windows PowerShell integrations, WIC/WPF, native Windows encoder dispatch and macOS VideoToolbox. Verified by source search, the Linux encoder list test and functional JPEG XR smoke tests. Shared AMF remains conditional on a real Linux probe. This host did not exercise AMF hardware.
+  - [x] Remove obsolete host detection branches, dependencies, utilities, and platform workarounds. Retain shared Linux and Docker helpers. Verified with the Linux `npm run verify` suites and the unsupported-host test for startup and doctor.
+  - [x] Simplify POSIX source resolution and scope legacy path handling to relocation. `test/relocate-library.test.js` covers UNC and drive data, names with spaces and Unicode, case mismatches and a symlink escape. v1.5.0 derivative naming stays in place until Phase 1 so existing entries remain reachable.
+  - [x] Verify the resulting source and exposed encoder list match the support policy. Linux `npm run verify` passed on Node 22.23.5 and Node 24.22.3. Browser Settings now describes tested Linux encoders.
+- [x] **0.2 Establish Docker-first and native Linux hosting.**
+  - [x] Make the Linux container the primary deployment and document native Linux. Software rendering passed locally on Debian amd64 and emulated arm64, and on the glibc Node 22 installation path. The README documents architecture and GPU limits.
+  - [x] Verify Linux encoder discovery and software fallback. Mint fell back to software without Intel render-device access. The Debian image exposes NVENC and its Compose overlay validates. The maintainer deferred successful hardware encodes to Phase 10.
+  - [x] Review `/dev/dri` access, NVIDIA passthrough configuration, supplemental groups, UID/GID handling, and Docker image packages. The configuration checks and Docker smoke tests verified health, privilege drop, group handling, and JPEG XR decoding.
+  - [x] Verify non-root runtime, a read-only capture mount, and persistent configuration, session secret, favorites, valid shares and generated media. Both image smoke tests passed. Runtime tests verify `STASH_DATA_DIR` compatibility.
+- [x] **0.3 Qualify the Linux JPEG XR decoder and base image.**
+  - [x] Investigate a trusted Linux-compatible decoder for native installations and Docker. `npm run smoke:media -- --require-jpeg-xr` verified the pinned `JxrDecApp` build and the app thumbnail on glibc Linux with Node 22. Unit tests verify FFmpeg-first and missing-tool behavior.
+  - [x] Compare Alpine and Debian. Local image builds and FFmpeg encoder listings showed that Debian keeps NVENC available. The architecture records packaging, license, maintenance ownership, and glibc/musl trade-offs. The bundled decoder is checksum-pinned and built against the selected runtime's libc.
+  - [x] Verify real JPEG XR decoding and thumbnails with a reproducible SDR fixture. `npm run smoke:media -- --require-jpeg-xr` passed on glibc Linux and in both Docker architectures, including malformed input and source integrity. Unit tests cover absent decoder behavior. Full-resolution renditions and HDR color qualification remain in Phase 3.
+- [x] **0.4 Consolidate tests and CI around Linux.**
+  - [x] Record a v1.5.0 Linux and Docker baseline before cleanup. Original Linux Docker checks passed 21/21 tests. Replaced the native Windows/macOS CI matrix, platform install steps and obsolete host tests. Retained tests pass on Linux Node 22 and 24.
+  - [x] Run native Linux checks on Node 22 and 24. Linux Mint passed on both. The workflow is linted and Docker integration checks passed separately on amd64 and emulated arm64. Hosted runs remain part of release CI verification in Phase 10.
+  - [x] Preserve media rendering, authentication, authorization, CSRF, path safety, state relocation and upgrade regression tests. `npm run verify` passed 23/23 tests on Linux Node 22 and 24. See the separate Docker and hardware verification notes.
+  - [x] Verify startup and doctor give Linux/Docker guidance before state initialization. The Linux test injects an unsupported native platform and asserts that neither command creates state.
+- [x] **0.5 Document supported hosting and migration.**
+  - [x] Document Docker first and retain native Linux setup. Reviewed README for the supported hosting matrix, desktop/mobile browsers, unchanged capture inputs and conditional Docker Desktop coverage.
+  - [x] Document Linux GPU setup, JPEG XR decoder installation, environment variables and troubleshooting. The README records the breaking v1.6.0 hosting change and the Phase 11 changelog requirement remains in the roadmap. Verified against implemented commands and settings.
+  - [x] Document and verify relocation from native v1.5.0 Windows/macOS and Linux/container mount path changes. `test/relocate-library.test.js` passed on Node 22 and 24 and the Docker smoke checked the original bytes and migrated public share over HTTP. Fixtures cover retained credentials, favorites, token expiry and cache bytes.
+
+## Phase 1 — Media cache architecture
+
+- [ ] **1.1 Prevent generated media collisions.**
+  - [ ] Include the complete relative filename, including extension, and the source library namespace in every thumbnail, preview, and rendition identity. Keep output filenames portable for case-sensitive and case-insensitive filesystems.
+  - [ ] Verify same-stem PNG/JXR and PNG/MP4 thumbnails, different video extensions, and equivalent relative paths in different libraries produce distinct keys.
+- [ ] **1.2 Invalidate generated media from source and recipe changes.**
+  - [ ] Track library, source identity, relative path, size, actual filesystem modification time, schema version, and relevant rendering configuration and pipeline version. Use supported file identity and change-time signals to detect replacements.
+  - [ ] Verify file replacement and relevant recipe changes invalidate output. Verify capture-date overrides and unrelated settings leave valid output reusable.
+- [ ] **1.3 Deduplicate background work and publish atomically.**
+  - [ ] Give every category and source revision a unique job identity. Track pending and in-flight jobs, prevent duplicate workers, and define the supported state-directory ownership model.
+  - [ ] Validate temporary output, recheck source identity before publishing, and atomically expose completed output. Clean temporaries safely and recover interrupted work on restart.
+  - [ ] Preserve hardware/software fallback and use bounded per-job failure backoff. Verify duplicates, interrupted jobs, and stale-worker publication races.
+- [ ] **1.4 Reclaim generated files safely.**
+  - [ ] Classify orphan thumbnails, previews, and renditions, invalid or corrupt cache objects, and abandoned temporary files. Scope deletion to managed cache roots and exclude active work.
+  - [ ] Allow orphan cleanup only after a trustworthy, complete inventory with appropriate outage safeguards. Verify temporarily missing or partial storage cannot cause deletion.
+- [ ] **1.5 Expose cache statistics and controls.**
+  - [ ] Report total bytes, per-category counts and bytes for thumbnails, previews and compatible image renditions, temporary bytes, and confirmed orphan counts. Account for retained legacy data.
+  - [ ] Add authenticated clear and rebuild operations per category and explicit UI confirmation for destructive actions. Verify category isolation, races with workers, and original-file integrity. Phase 8 integrates these controls into Settings.
+
+## Phase 2 — Automatic cache migration
+
+- [ ] **2.1 Persist the cache schema.**
+  - [ ] Introduce a versioned cache store and an extensible migration state or journal. Verify fresh installs, v1.5.0 upgrades, and recurring runs select the appropriate schema.
+- [ ] **2.2 Determine which legacy artifacts can be reused.**
+  - [ ] Reverse-map legacy filenames using exact v1.5.0 naming rules and the complete physical inventory. Include all same-stem candidates. Apply source filesystem case and path semantics only to legacy state with known provenance, including data relocated from Windows or macOS.
+  - [ ] Require nonempty, structurally valid output, compatible source timestamps and render characteristics, and corroborating source evidence. A unique filename match alone supplies insufficient provenance.
+  - [ ] Reuse validated compatible JPEG thumbnails and video previews where identity is supported. Regenerate stale, corrupt, incompatible, and ambiguous outputs. Treat a shared PNG/JXR legacy thumbnail as ambiguous and never infer which source produced it.
+  - [ ] Verify the reuse and regeneration decisions with real generated artifacts, including same-name files from a different library.
+- [ ] **2.3 Make migration automatic and restart-safe.**
+  - [ ] Migrate in bounded background batches. Publish and validate each replacement before considering retirement of its legacy object. Keep unpaired legacy orphans visible for separate confirmed management.
+  - [ ] Verify interruption at publication and journal updates, repeated startup, offline or partial scans, native Linux and Docker state directories, and preserved settings, authentication, favorites and valid shares.
+- [ ] **2.4 Show migration progress and outcomes.**
+  - [ ] Report discovered entries, migrated entries, regeneration required, ambiguous, invalid, orphaned, failed, processed, and total in terminal logs and Settings. Explain which counters overlap.
+  - [ ] Verify counts reconcile across interruption and retry, unknown totals are shown correctly, and the gallery remains usable during migration.
+
+## Phase 3 — Proper JPEG XR support
+
+- [ ] **3.1 Support functional decoder detection per platform.**
+  - [ ] Use the verified Linux decoder paths and Docker packaging selected in Phase 0. Try FFmpeg when an actual JPEG XR decode proves support, and use the qualified Linux fallback where needed.
+  - [ ] Verify the selected decoder and intermediate across supported native Linux and container architectures and pixel formats. Reopen the Phase 0 packaging decision if the decoder cannot produce the precision needed for the approved HDR-to-SDR pipeline.
+  - [ ] Verify actual fixture decoding, detection caching, and diagnostics for missing tools, unsupported pixel formats, and corrupt input.
+- [ ] **3.2 Generate browser-compatible images.**
+  - [ ] Generate distinct thumbnail and full-resolution viewing renditions in the cache. Wire gallery, lightbox, and public share display to the appropriate assets with original downloads available.
+  - [ ] Verify resolution, aspect ratio, content type, browser display, and byte-for-byte original download on supported environments.
+- [ ] **3.3 Handle dynamic range and color.**
+  - [ ] Inspect source color metadata and pixel format. Preserve precision through the intermediate stage, apply a validated HDR-to-SDR tone map when warranted, and label SDR output accurately.
+  - [ ] Verify representative SDR and HDR fixtures against reference dimensions and color or luminance checks. Investigate browser HDR support and advertise HDR display only after end-to-end validation.
+- [ ] **3.4 Degrade gracefully.**
+  - [ ] Fall back to a verified SDR companion when authorized and available. Otherwise show a clear pending or unsupported-format state and offer the original download.
+  - [ ] Verify missing decoder and malformed input are reported with backoff and do not affect startup or unrelated files.
+- [ ] **3.5 Preserve public share compatibility.**
+  - [ ] Validate the share token, expiry, and associated original for the new rendition route. Preserve existing links, file endpoint behavior, authentication boundaries, no-store responses, and public rate limits.
+  - [ ] Verify a token cannot retrieve another capture or its original variants, and test expiry, source absence, reinstated storage, and legacy token layouts.
+
+## Phase 4 — HDR and SDR capture grouping
+
+- [ ] **4.1 Verify companions conservatively.**
+  - [ ] Require same directory, exact original stem, PNG/JXR combination, compatible timestamps or capture identifiers, and corroborating metadata where available. Define handling of ambiguity, inconsistent dimensions, conflicting evidence, and inaccessible metadata.
+  - [ ] Verify true pairs, same-stem but unrelated files, case behavior, standalone JXR, and decoder-unavailable fallback.
+- [ ] **4.2 Add the logical capture projection.**
+  - [ ] Preserve the physical file records and stable variant references. Represent the SDR original, JXR original, thumbnail, compatible rendition and any proven HDR rendition in a logical record.
+  - [ ] Verify physical paths and bytes survive rescans, grouping changes, and upgrades.
+- [ ] **4.3 Update gallery and viewer behavior.**
+  - [ ] Show one tile per verified pair with grouping enabled. Use the PNG for ordinary SDR viewing and avoid redundant JXR rendering while preserving access to JXR variant viewing and downloads.
+  - [ ] Provide a grouping toggle and evidence-based format or HDR/SDR indicators. Verify the independent view restores every original.
+- [ ] **4.4 Preserve favorites, counts, and shares.**
+  - [ ] Project favorites on either variant onto one grouped item. Define explicit favorite toggling and ungrouping behavior that preserves pre-upgrade variant state. Distinguish logical capture counts from physical file counts.
+  - [ ] Verify v1.5.0 favorites on either or both originals, grouping off/on, and legacy share tokens that point to either file.
+
+## Phase 5 — Intelligent capture-date detection
+
+- [ ] **5.1 Separate capture date and file timestamps.**
+  - [ ] Expose `mtime`, `capturedAt`, `dateSource`, `dateConfidence`, and platform evidence. Keep actual source times in signatures and logical time in the gallery.
+- [ ] **5.2 Implement the evidence hierarchy.**
+  - [ ] Prefer manual override, validated recognized filename, trustworthy embedded creation metadata, then filesystem `mtime`. Keep candidate provenance and reject metadata that represents transfer or export time without capture evidence.
+  - [ ] Verify missing, conflicting, and unreliable metadata uses the appropriate fallback.
+- [ ] **5.3 Support recognized filename formats.**
+  - [ ] Test Steam clips such as `clip_250320_20261127_121848.mp4` and Steam screenshots such as `20261127121848_1.jpg`.
+  - [ ] Test Xbox PNG/MP4 such as `Game-2024_03_01-11_17_36.png` and matching JXR names. Test Nintendo Switch `2024070316134900_c.jpg` and verified standard suffixes.
+  - [ ] Inspect real PC captures before supporting recognizable underscore-separated, conventional and AM/PM formats. Write fixtures and rejection cases for each parser.
+- [ ] **5.4 Interpret timezones explicitly.**
+  - [ ] Verify platform/exporter timestamp semantics with evidence. Parse explicit UTC or offset separately from timezone-less wall times and add a configurable IANA capture timezone for the latter.
+  - [ ] Test UTC, offsets, differing configured and host zones, and DST gaps and overlaps. Use conservative fallback for unresolved cases and document which source timezone appeared in the UI.
+- [ ] **5.5 Reject invalid and ambiguous dates.**
+  - [ ] Validate calendar dates, clock ranges, plausible platform dates, future tolerance, placeholders, and ambiguous numeric filenames. Cover the 1601 sentinel and `19_28_60` examples, leap days, and fallback behavior.
+- [ ] **5.6 Add persistent manual overrides.**
+  - [ ] Show detected capture date, file modification date, and date source. Allow correction and reset with authenticated validation and durable local state scoped to the source library.
+  - [ ] Verify restart persistence, grouping behavior, fallback on reset, and that original bytes and timestamps remain intact.
+- [ ] **5.7 Use one deterministic sort order.**
+  - [ ] Apply logical date sorting to Recent, game galleries, Starred, game cards, lightbox dates and relevant API responses. Use a stable secondary key and verify pagination with equal timestamps and revision changes.
+
+## Phase 6 — Reliable library refresh
+
+- [ ] **6.1 Publish a reliable library revision.**
+  - [ ] Compare a deterministically ordered inventory of paths, physical signatures, logical dates, grouping, and relevant indexed metadata. Detect additions, deletions, same-count renames/replacements, changes to old files, and updates that leave the newest timestamp unchanged.
+- [ ] **6.2 Watch and reconcile filesystem changes.**
+  - [ ] Use debounced, batched watching where supported, bounded stat concurrency, and periodic reconciliation. Treat watch events as hints and settle partially written files before rendering.
+  - [ ] Verify bursts, missed events, watch restart, platforms without reliable recursive watching, and writes during a scan.
+- [ ] **6.3 Schedule renders on discovery.**
+  - [ ] Queue missing output from stable inventory events and setup, path changes, and rescans. Prioritize recent captures, retain bounded configurable concurrency, and avoid duplicate and request-triggered media rendering.
+  - [ ] Verify new captures reach workers promptly and that a capped pass still reaches older work.
+- [ ] **6.4 Distinguish empty, partial, and unavailable storage.**
+  - [ ] Surface clear warnings and retain the last safe view, configuration, favorites, cache, and unexpired share records. Gate destructive cleanup on trustworthy inventory and reconcile after recovery.
+  - [ ] Verify root and game-directory failures, temporary disconnect/reconnect, empty mount fallback and a genuinely empty library. Recheck source authorization and existence before serving any original or derivative.
+- [ ] **6.5 Synchronize the frontend.**
+  - [ ] Keep tab, game, focus, and scroll anchor where practical. Preserve active video playback and the open lightbox. Deduplicate tiles and reconcile loaded pages and counts against one revision.
+  - [ ] Verify refresh while paging, scrolling, playing a clip, viewing a game, and starring a capture, including failure and recovery.
+
+## Phase 7 — Extended media metadata
+
+- [ ] **7.1 Expose measured video metadata.**
+  - [ ] Return original filename, bytes, duration, resolution, average and nominal frame rates, video codec and stream bitrate, container, pixel format, bit depth, color space, primaries, transfer, and evidence-based HDR classification.
+  - [ ] Return audio codec, channels, and sample rate where available. Verify variable frame rate, no-audio clips, malformed media, and absent fields.
+- [ ] **7.2 Expose measured image metadata.**
+  - [ ] Return filename, bytes, resolution, format, bit depth, color profile, dynamic range when known, available embedded creation metadata, effective date and source, and companion variants.
+  - [ ] Verify partial results for missing tags or tools and use only source evidence for original-media properties.
+- [ ] **7.3 Cache and deduplicate probes.**
+  - [ ] Coalesce concurrent requests by current source signature, cap process count and cache memory, invalidate changed files, and retry failures later. Keep ordinary gallery listing independent of FFprobe latency.
+  - [ ] Measure repeated probe rates and use durable metadata only where justified by restart cost and state size.
+- [ ] **7.4 Expand the lightbox information panel.**
+  - [ ] Show basic metadata by default with expandable technical fields. Verify keyboard and mobile layouts, stale-response protection on navigation, and missing-field behavior.
+
+## Phase 8 — Background tasks dashboard
+
+- [ ] **8.1 Report live task state.**
+  - [ ] Show scanning, migration, thumbnail, preview, JPEG XR, metadata, and cleanup state. Expose pending, active, completed, failed and skipped counts, worker count, current work, actual engines, and cache use.
+  - [ ] Provide overall progress for a defined render queue or batch and progress per task. Use an indeterminate state for unknown totals and avoid mixing scanning, migration and rendering into one percentage. Verify displayed counts and denominators against server transitions.
+- [ ] **8.2 Add task controls.**
+  - [ ] Allow pause with active work draining, resume, retry failed jobs, inspect failure messages, set safe concurrency, and request a rescan.
+  - [ ] Integrate confirmed clear and rebuild for thumbnails, previews and compatible renditions. Verify overlapping operations, limits, recovery and accurate failure feedback.
+- [ ] **8.3 Report diagnostics.**
+  - [ ] Show FFmpeg and FFprobe availability and versions, functional JPEG XR decoders, hardware capabilities, selected and actual render engines, software fallback, library accessibility, last successful scan, last render pass, and bounded recent errors.
+  - [ ] Verify public routes expose no diagnostic paths, device inventory, secrets, share tokens, or subprocess details.
+- [ ] **8.4 Keep the dashboard lightweight and protected.**
+  - [ ] Poll while visible with one in-flight request, pause in the background, and back off on errors. Serve existing counters instead of triggering work from status reads.
+  - [ ] Reuse authentication, CSRF and route rate limits. Keep the existing dark UI and verify accessibility on desktop and mobile.
+
+## Phase 9 — Performance, quality, and security
+
+- [ ] **9.1 Measure and improve scale.**
+  - [ ] Baseline and compare scanning, filesystem concurrency, memory, repeated probes, lookup, scheduling, DOM size, network requests, and refresh frequency on representative libraries.
+  - [ ] Measure large game galleries and add pagination or incremental rendering where needed. Verify equivalent counts, ordering, and lightbox navigation.
+- [ ] **9.2 Keep responsibilities focused.**
+  - [ ] Split cache, migration, scanner, dates, grouping, JPEG XR, metadata, and job logic where boundaries help. Keep route handlers and vanilla UI coordinators readable and reuse existing validation and render capability code.
+- [ ] **9.3 Verify security and resource limits.**
+  - [ ] Review traversal, symlink and junction escapes, source races, cleanup scope, cache authorization, share token isolation, CSRF, rate limits, and diagnostic redaction.
+  - [ ] Use argument-array subprocess calls, bounded time, output and concurrency, local input restrictions, and sensible decode size limits. Verify malformed input and path edge cases with fixtures.
+  - [ ] Preserve non-root Docker execution and the read-only capture mount. Exercise permissions, cache symlinks and custom UID/GID in CI.
+
+## Phase 10 — Testing and regression verification
+
+- [ ] **10.1 Extend the automated suite.**
+  - [ ] Cache identity, source/config invalidation, library isolation, concurrency, interrupted renders, safe orphan cleanup, and offline mounts.
+  - [ ] Valid legacy thumbnails and previews, ambiguity and corruption, restart and idempotency, and v1.5.0 configuration, authentication, favorites and share preservation.
+  - [ ] Real JPEG XR decoding on native Linux and in Docker, including the qualified fallback, missing/corrupt input, SDR/HDR validation, full-size renditions, thumbnails, lightbox, token-scoped sharing, and original downloads. Record fixture redistribution rights or generation recipes.
+  - [ ] Verified and unrelated companion candidates, standalone JXR, grouping toggle, favorite state, and legacy shares.
+  - [ ] Steam clip/screenshot, Xbox, Switch and validated PC dates, UTC and local zones, timezone configuration, invalid and future dates, missing tags, manual overrides, sorting and pagination, and `mtime` fallback.
+  - [ ] Add/delete/rename/replace, older-file changes, unchanged counts and newest timestamp, event bursts, partial writes, storage disconnect and recovery, and browser state during refresh.
+  - [ ] Task progress, pause and resume, retries, reports, duplicate prevention, concurrency, restart recovery, authorization, rate limits, and CSRF.
+- [ ] **10.2 Verify platform compatibility.**
+  - [ ] Run automated native Linux suites on Node 22 and 24 with software rendering. Run Linux Docker on amd64/arm64 with real media, default and custom identities, and decoder coverage. Verify regular desktop and mobile browser access independently of the server's host support.
+  - [ ] Keep manual GPU results separate from automated checks. Revisit the physical encodes deferred from Phase 0. Verify qualified Linux VAAPI, NVENC, QSV and any retained Linux AMF paths on suitable hardware as available, alongside software fallback. Record hardware, drivers, architecture, and unsupported or untested cases. Identify Docker Desktop results explicitly if tested.
+- [ ] **10.3 Record performance results.**
+  - [ ] Test approximately 100, 1,000, 5,000 and 10,000 captures. Record initial and incremental scan time, Recent API latency, browser gallery loading time, memory, rendering throughput, migration reuse/regeneration, and cache storage.
+  - [ ] Record host, filesystem, media mix, FFmpeg/runtime versions, warm/cold cache conditions, sample counts, and methodology. Record measured results separately for baseline and changed builds.
+
+## Phase 11 — Documentation and release preparation
+
+- [ ] **11.1 Update setup and upgrade documentation.**
+  - [ ] Update README, roadmap, Linux and Docker setup, environment variables, decoder installation, cache migration and cleanup, and troubleshooting. Document timezone behavior, compatibility, operational limitations, and relocation for users moving from native Windows or macOS.
+- [ ] **11.2 Write the v1.6.0 changelog and prepare versioning.**
+  - [ ] Add a tracked `CHANGELOG.md` release entry and update the ignore rule currently covering it. Include features, fixes, performance results, upgrade behavior, the breaking native hosting change, limitations, and optional dependencies.
+  - [ ] Set application and package version references to `1.6.0` at verified release preparation. Verify the lockfile and `/api/version` agree.
+- [ ] **11.3 Complete release verification.**
+  - [ ] Run checks, tests, doctor, media smoke tests, and CI. Record compatibility and remaining limitations. Review the readiness checklist and obtain explicit approval before committing, pushing or publishing release changes.
+
+## Architecture decisions
+
+- Keep single-library configuration, local JSON state, and the vanilla frontend. Put generated media in managed app state and open original captures for reading.
+- Derive keys from physical source identity and a per-category render recipe. Serve only published media. Keep rendering and maintenance in bounded background workers.
+- Preserve physical paths and token records while deriving the logical gallery model from verified evidence. Store date overrides separately from original media and existing user state.
+- Make scan health, inventory revision, and render readiness explicit. Background status reads return recorded state and leave discovery and rendering to their schedulers.
+- Reuse legacy output only with corroborated provenance and compatibility. Let unverifiable entries regenerate and retain legacy data until safe retirement is possible.
+
+## Known issues and release risks
+
+- **Decoder packaging and HDR.** Phase 0 selected a source-pinned decoder on Debian. Phase 3 must verify HDR intermediate precision and tone mapping. Monitor decoder fixes independently of distribution FFmpeg updates.
+- **Host relocation.** Shares may store v1.5.0 absolute paths and an old canonical root. A capture-path change alone leaves those rows pointing at the old host. Validate relocation by root and relative path, preserve token and expiry, and leave ambiguous records recoverable. Preserve caches until Phase 2 can verify provenance.
+- **Timestamp semantics.** Capture products and exporters can use different clocks for similar filenames. Confirm UTC, local, and export-time cases against real samples with known timezone and capture time before assigning a rule.
+- **Legacy provenance.** v1.5.0 offers no source namespace or per-entry recipe. Reuse rate will depend on the available source evidence. Measure it with representative archives.
+- **Mount health and ownership.** A missing mount can expose a readable empty directory. Agree on conservative retention for that case and verify behavior on actual network or bind mounts. Define what happens when two server processes target one state directory.
+- **Platform verification.** Linux Node 22 and 24 regression tests passed natively on Mint and in containers. The checked-in workflow defines native GitHub runners for release CI. Physical GPU encoding, HDR fixtures, and library performance measurements remain later-phase work.
+
+## Release readiness checklist
+
+- [ ] A v1.5.0 installation upgrades with settings, authentication and sessions, favorites, and valid links preserved. Valid legacy media is reused when verified.
+- [ ] Cache keys are collision-free and cleanup, migration, and recovery preserve originals and tolerate unavailable libraries.
+- [ ] JPEG XR viewing, downloads and sharing work across qualified environments. Verified companions, accurate capture dates, and metadata behave consistently.
+- [ ] Library revisions, paging, and background tasks reflect real state. Large libraries stay responsive and active playback survives refresh.
+- [ ] Security tests and complete verification suite pass. Native Linux, Docker, desktop/mobile browser, software and Linux hardware results and limitations are recorded.
+- [ ] Docker is documented as primary, native Linux support is verified, and native Windows/macOS users have a tested migration path. Capture format and capture-origin behavior stay compatible.
+- [ ] README, roadmap, changelog, setup, and troubleshooting are accurate. App and package version agree. Explicit release authorization is recorded before pushing or publishing.
+
+## Out of scope
+
+SQLite migration, multiple configured library directories, advanced capture search or filtering, timeline navigation, custom albums and collections, game artwork, video trickplay previews, general-purpose video transcoding, AI-powered search, library analytics, multi-user accounts, and a frontend framework migration.

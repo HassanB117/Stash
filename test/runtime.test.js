@@ -24,24 +24,37 @@ test('assertDirectoryWritable creates a private writable directory', () => {
   try {
     assert.equal(runtime.assertDirectoryWritable(target), target);
     assert.equal(fs.statSync(target).isDirectory(), true);
-    if (process.platform !== 'win32') {
-      assert.equal(fs.statSync(target).mode & 0o777, 0o700);
-    }
+    assert.equal(fs.statSync(target).mode & 0o777, 0o700);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('process failures become actionable cross-platform messages', () => {
+test('process failures report actionable Linux diagnostics', () => {
   assert.match(runtime.formatProcessError('ffmpeg', { code: 'ENOENT' }), /not found on PATH/);
   assert.match(runtime.formatProcessError('ffprobe', { code: 'EACCES' }), /permissions/);
   assert.equal(runtime.formatProcessError('ffmpeg', new Error('failed'), 'line one\nline two'), 'line one | line two');
 });
 
-test('platform labels cover the three supported native platforms', () => {
-  assert.equal(runtime.platformLabel('win32'), 'Windows');
-  assert.equal(runtime.platformLabel('linux'), 'Linux');
-  assert.equal(runtime.platformLabel('darwin'), 'macOS');
+test('unsupported native hosts receive Linux and Docker guidance before state is written', () => {
+  assert.doesNotThrow(() => runtime.assertSupportedHost('linux'));
+  assert.throws(() => runtime.assertSupportedHost('darwin'), /Unsupported native host.*Linux Docker/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-host-guard-'));
+  const state = path.join(root, 'must-not-exist');
+  const preload = path.join(root, 'native-host.js');
+  fs.writeFileSync(preload, "Object.defineProperty(process, 'platform', { value: 'win32' });\n");
+  try {
+    for (const entry of ['server.js', 'scripts/doctor.js']) {
+      const result = spawnSync(process.execPath, ['--require', preload, path.resolve(entry)], {
+        encoding: 'utf8', env: { ...process.env, STASH_DATA_DIR: state },
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr + result.stdout, /Unsupported native host.*Linux Docker/);
+      assert.equal(fs.existsSync(state), false);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('Node.js 22 is the enforced runtime floor', () => {
@@ -49,33 +62,23 @@ test('Node.js 22 is the enforced runtime floor', () => {
   assert.throws(() => runtime.assertSupportedNodeVersion('20.19.0'), /requires Node\.js 22 or newer/);
 });
 
-test('hardware candidates are ordered per operating system', () => {
-  assert.deepEqual(
-    thumbs._test.getGpuEncoders({ platform: 'win32' }).map((item) => item.name),
-    ['h264_nvenc', 'h264_amf', 'h264_qsv']
-  );
+test('Linux hardware candidates retain NVENC, VAAPI, QSV and AMF', () => {
   assert.deepEqual(
     thumbs._test.getGpuEncoders({
-      platform: 'linux',
       vaapiDevices: ['/dev/dri/renderD128', '/dev/dri/renderD129'],
     }).map((item) => item.name),
     ['h264_nvenc', 'h264_vaapi', 'h264_vaapi', 'h264_qsv', 'h264_amf']
   );
-  const mac = thumbs._test.getGpuEncoders({ platform: 'darwin' });
-  assert.deepEqual(mac.map((item) => item.name), ['h264_videotoolbox']);
-  assert.deepEqual(mac[0].encodeArgs, ['-c:v', 'h264_videotoolbox', '-b:v', '1M']);
 });
 
-test('VAAPI discovery is Linux-only, sorted, and supports an explicit override', () => {
+test('VAAPI discovery sorts render nodes and supports an explicit override', () => {
   const fsImpl = { readdirSync: () => ['card0', 'renderD130', 'renderD128', 'renderD129'] };
-  assert.deepEqual(thumbs._test.findVaapiDevices({ platform: 'darwin', fsImpl }), []);
   assert.deepEqual(
-    thumbs._test.findVaapiDevices({ platform: 'linux', env: {}, fsImpl }),
+    thumbs._test.findVaapiDevices({ env: {}, fsImpl }),
     ['/dev/dri/renderD128', '/dev/dri/renderD129', '/dev/dri/renderD130']
   );
   assert.deepEqual(
     thumbs._test.findVaapiDevices({
-      platform: 'linux',
       env: { VAAPI_DEVICE: '/dev/dri/renderD140' },
       fsImpl,
     }),
@@ -112,39 +115,48 @@ test('encoder probes are coalesced and cached', async () => {
   thumbs._test.invalidateEncoderProbe();
 });
 
-test('JPEG XR tries ffmpeg first and only uses WIC fallback on Windows', async () => {
+test('JPEG XR tries FFmpeg first and falls back to a bounded Linux decoder', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-jxr-test-'));
   const source = path.join(root, 'capture.jxr');
   const destination = path.join(root, 'capture.jpg');
   fs.writeFileSync(source, 'fixture');
   try {
-    let linuxCalls = 0;
+    const tmpDir = path.join(root, 'tmp');
     await assert.rejects(
       thumbs._test.makeImageThumb(source, destination, {
-        platform: 'linux',
-        runFfmpegFn: async () => {
-          linuxCalls++;
-          throw new Error('decoder missing');
-        },
-        convertJxrFn: async () => assert.fail('Linux must not use Windows WIC'),
+        tmpDir,
+        runFfmpegFn: async () => { throw new Error('decoder missing'); },
+        decodeJpegXrFn: async () => { throw new Error('JxrDecApp was not found on PATH'); },
       }),
-      /JPEG XR decoder unavailable in ffmpeg on Linux/
+      /JPEG XR thumbnail failed: JxrDecApp was not found on PATH/
     );
-    assert.equal(linuxCalls, 1);
+    assert.deepEqual(fs.readdirSync(tmpDir), []);
 
     const calls = [];
-    await thumbs._test.makeImageThumb(source, destination, {
-      platform: 'win32',
-      tmpDir: path.join(root, 'tmp'),
+    const engine = await thumbs._test.makeImageThumb(source, destination, {
+      tmpDir,
       runFfmpegFn: async (args) => {
         calls.push(args);
-        if (calls.length === 1) throw new Error('decoder missing');
+        if (calls.length === 1) return; // Some builds exit without output.
+        assert.equal(path.extname(args[args.indexOf('-i') + 1]), '.tif');
         fs.writeFileSync(destination, 'rendered');
       },
-      convertJxrFn: async (_input, output) => fs.writeFileSync(output, 'converted'),
+      decodeJpegXrFn: async (input, output) => {
+        assert.equal(input, source);
+        fs.writeFileSync(output, 'converted');
+      },
     });
+    assert.equal(engine, 'JxrDecApp');
     assert.equal(calls.length, 2);
     assert.equal(fs.readFileSync(destination, 'utf8'), 'rendered');
+    assert.deepEqual(fs.readdirSync(tmpDir), []);
+    assert.equal(fs.readFileSync(source, 'utf8'), 'fixture');
+
+    assert.equal(await thumbs._test.makeImageThumb(source, destination, {
+      tmpDir,
+      runFfmpegFn: async () => fs.writeFileSync(destination, 'direct render'),
+      decodeJpegXrFn: async () => assert.fail('The direct decoder succeeded'),
+    }), 'FFmpeg');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

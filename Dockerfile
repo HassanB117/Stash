@@ -1,18 +1,26 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine
+FROM debian:trixie-slim AS jpeg-xr
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential ca-certificates curl && \
+    rm -rf /var/lib/apt/lists/*
+COPY scripts/build-jpeg-xr.sh /build-jpeg-xr.sh
+RUN sh /build-jpeg-xr.sh /opt/stash-jpeg-xr && \
+    strip /opt/stash-jpeg-xr/bin/JxrDecApp
+
+FROM node:24-trixie-slim
 
 LABEL org.opencontainers.image.source=https://github.com/HassanB117/Stash
 
-RUN apk add --no-cache \
-    ffmpeg \
-    libva-utils \
-    mesa-va-gallium \
-    shadow \
-    su-exec \
-    wget && \
-    if [ "$(apk --print-arch)" = "x86_64" ]; then \
-      apk add --no-cache intel-media-driver; \
-    fi
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ffmpeg gosu mesa-va-drivers passwd && \
+    if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+      apt-get install -y --no-install-recommends intel-media-va-driver; \
+    fi && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=jpeg-xr /opt/stash-jpeg-xr/bin/JxrDecApp /usr/local/bin/JxrDecApp
+COPY --from=jpeg-xr /opt/stash-jpeg-xr/share/licenses/jxrlib/LICENSE /usr/local/share/licenses/jxrlib/LICENSE
 
 WORKDIR /app
 
@@ -40,6 +48,6 @@ VOLUME ["/app/data"]
 ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null http://localhost:7117/healthz || exit 1
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then(res => { if (!res.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
 
 CMD ["node", "server.js"]

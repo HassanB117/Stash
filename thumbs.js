@@ -1,18 +1,17 @@
 // Thumbnail and preview rendering. Owns everything under data/thumbs/.
 //
-// Mid-session driver changes (e.g. a GPU appearing/disappearing) require a
-// render-mode toggle from Settings to re-probe — the encoder probe is cached
-// for the process lifetime and only invalidated by setRenderMode().
+// Encoder probes expire after five minutes or a render-mode change.
 
 const path = require('path');
 const fs = require('fs');
+const { randomUUID } = require('crypto');
 const { execFile } = require('child_process');
 const term = require('./term');
+const { decodeJpegXr, JPEG_XR_TEST_IMAGE } = require('./lib/jpeg-xr');
 const {
   THUMB_DIR,
   formatProcessError,
   getPlatformInfo,
-  platformLabel,
   probeMediaTools,
 } = require('./lib/runtime');
 
@@ -127,16 +126,12 @@ function runFfmpeg(args, timeoutMs) {
 }
 
 // ── Hardware encoders ──────────────────────────────────────────────────
-// `ffmpeg -encoders` only lists what the binary was compiled with. Most
-// Windows builds ship nvenc/amf/qsv all enabled, so the listing is useless
-// for picking what actually works on the host. We run a tiny synthetic test
-// encode against each candidate.
+// Build-time encoder listings do not show installed Linux drivers or working
+// device permissions. These candidates must also pass a synthetic encode.
 
 function findVaapiDevices(options = {}) {
-  const platform = options.platform || process.platform;
   const env = options.env || process.env;
   const fsImpl = options.fsImpl || fs;
-  if (platform !== 'linux') return [];
 
   const envDevice = typeof env.VAAPI_DEVICE === 'string' ? env.VAAPI_DEVICE.trim() : '';
   if (envDevice) return [envDevice];
@@ -192,30 +187,9 @@ function vaapiEncoder(device) {
   };
 }
 
-function videotoolboxEncoder() {
-  return {
-    id: 'h264_videotoolbox:auto',
-    name: 'h264_videotoolbox',
-    label: 'Apple VideoToolbox',
-    encodeArgs: ['-c:v', 'h264_videotoolbox', '-b:v', '1M'],
-    outputArgs: YUV420_OUTPUT_ARGS,
-  };
-}
-
 function getGpuEncoders(options = {}) {
-  const platform = options.platform || process.platform;
-  if (platform === 'win32') return [nvencEncoder(), amfEncoder(), qsvEncoder()];
-  if (platform === 'darwin') return [videotoolboxEncoder()];
-  if (platform === 'linux') {
-    const vaapiDevices = options.vaapiDevices || findVaapiDevices(options);
-    return [
-      nvencEncoder(),
-      ...vaapiDevices.map(vaapiEncoder),
-      qsvEncoder(),
-      amfEncoder(),
-    ];
-  }
-  return [];
+  const vaapiDevices = options.vaapiDevices || findVaapiDevices(options);
+  return [nvencEncoder(), ...vaapiDevices.map(vaapiEncoder), qsvEncoder(), amfEncoder()];
 }
 
 function testEncoder(encoder) {
@@ -370,56 +344,19 @@ async function pickVideoEncodeArgs() {
   };
 }
 
-// ── Image thumbs (incl. JPEG XR via Windows WIC) ───────────────────────
-// Xbox Game Bar emits .jxr for HDR captures. Stock ffmpeg has no jpegxr
-// decoder, so on Windows we transcode to PNG via WPF's WmpBitmapDecoder first.
-// Paths are passed through env vars to avoid PowerShell quoting issues.
-
-const JXR_PS_SCRIPT = `
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName PresentationCore
-$in = [System.IO.File]::OpenRead($env:JXR_IN)
-try {
-  $decoder = New-Object System.Windows.Media.Imaging.WmpBitmapDecoder(
-    $in,
-    [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat,
-    [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
-  $frame = $decoder.Frames[0]
-  $encoder = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
-  $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($frame))
-  $out = [System.IO.File]::Create($env:JXR_OUT)
-  try { $encoder.Save($out) } finally { $out.Close() }
-} finally { $in.Close() }
-`;
-
-function convertJxrToPng(src, tmpPng) {
-  return new Promise((resolve, reject) => {
-    execFile('powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', JXR_PS_SCRIPT],
-      {
-        timeout: 20000,
-        env: { ...process.env, JXR_IN: src, JXR_OUT: tmpPng },
-        maxBuffer: 2 * 1024 * 1024,
-      },
-      (err, _stdout, stderr) => {
-        if (!err) return resolve();
-        const msg = (stderr || err.message || 'jxr decode failed')
-          .trim().split('\n').filter(Boolean)[0] || 'jxr decode failed';
-        reject(new Error(msg.slice(0, 300)));
-      });
-  });
-}
+// ── Image thumbs ──────────────────────────────────────────────────────
 
 async function makeImageThumb(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
   const runFfmpegFn = options.runFfmpegFn || runFfmpeg;
-  const convertJxrFn = options.convertJxrFn || convertJxrToPng;
-  const platform = options.platform || process.platform;
+  const decodeJpegXrFn = options.decodeJpegXrFn || decodeJpegXr;
   const tmpDir = options.tmpDir || TMP_DIR;
+  const isJpegXr = path.extname(src).toLowerCase() === '.jxr';
 
   const render = (input) =>
     runFfmpegFn([
       '-hide_banner', '-loglevel', 'error',
+      '-protocol_whitelist', 'file',
       '-i', input,
       '-vf', THUMB_SCALE_FILTER,
       '-frames:v', '1',
@@ -430,25 +367,33 @@ async function makeImageThumb(src, dest, options = {}) {
 
   try {
     await render(src);
-    return;
-  } catch (directError) {
-    if (path.extname(src).toLowerCase() !== '.jxr') throw directError;
-    if (platform !== 'win32') {
-      throw new Error(
-        `JPEG XR decoder unavailable in ffmpeg on ${platformLabel(platform)}: ${directError.message}`
-      );
+    if (isJpegXr && !(await hasRenderedOutput(dest))) {
+      throw new Error('FFmpeg did not produce an image');
     }
-
+    return 'FFmpeg';
+  } catch (directError) {
+    if (!isJpegXr) throw directError;
+    await fs.promises.unlink(dest).catch(() => {});
     await fs.promises.mkdir(tmpDir, { recursive: true });
-    const tmpPng = path.join(tmpDir,
-      `jxr-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`);
+    const intermediate = path.join(tmpDir, `jxr-${randomUUID()}.tif`);
     try {
-      await convertJxrFn(src, tmpPng);
-      await render(tmpPng);
+      await decodeJpegXrFn(src, intermediate);
+      if (!(await hasRenderedOutput(intermediate))) throw new Error('decoder did not produce an image');
+      await render(intermediate);
+      if (!(await hasRenderedOutput(dest))) throw new Error('FFmpeg did not produce a thumbnail');
+      return 'JxrDecApp';
+    } catch (fallbackError) {
+      throw new Error(`JPEG XR thumbnail failed: ${fallbackError.message}`);
     } finally {
-      await fs.promises.unlink(tmpPng).catch(() => {});
+      await fs.promises.unlink(intermediate).catch(() => {});
     }
   }
+}
+
+async function probeJpegXr() {
+  const output = path.join(TMP_DIR, `probe-${randomUUID()}.jpg`);
+  try { return await makeImageThumb(JPEG_XR_TEST_IMAGE, output); }
+  finally { await fs.promises.unlink(output).catch(() => {}); }
 }
 
 // ── Video thumb + preview ──────────────────────────────────────────────
@@ -731,6 +676,7 @@ module.exports = {
   setRenderMode,
   getHardwareDevice,
   getRenderCapabilities,
+  probeJpegXr,
   pregenerate,
   pregenerateOnce: runPregeneratePass,
   clearVideoPreviews,

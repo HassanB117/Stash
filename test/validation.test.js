@@ -92,9 +92,7 @@ test('isPathInside accepts descendants and rejects siblings', () => {
   assert.equal(isPathInside(root, path.resolve('captures-root-sibling', 'clip.mp4')), false);
 });
 
-test('resolved POSIX symlinks cannot escape the captures directory', {
-  skip: process.platform === 'win32',
-}, () => {
+test('resolved POSIX symlinks cannot escape the captures directory', () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-symlink-test-'));
   const root = path.join(temp, 'captures');
   const outside = path.join(temp, 'outside');

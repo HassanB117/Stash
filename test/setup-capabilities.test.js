@@ -29,7 +29,7 @@ async function request(baseUrl, pathname, options = {}) {
   return { response, body };
 }
 
-test('setup capability probe is protected, cross-platform, and does not block setup', async () => {
+test('setup capability probe is protected and setup still works on Linux without media tools', async () => {
   const server = startServer();
   if (!server.listening) await once(server, 'listening');
   const baseUrl = `http://127.0.0.1:${server.address().port}`;

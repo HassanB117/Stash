@@ -38,11 +38,13 @@ add_device_group() {
   group_name="$(awk -F: -v gid="$device_gid" '$3 == gid { print $1; exit }' /etc/group)"
   if [ -z "$group_name" ]; then
     group_name="stash-device-$device_gid"
-    addgroup -g "$device_gid" "$group_name" >/dev/null 2>&1 || true
+    groupadd -g "$device_gid" "$group_name" >/dev/null 2>&1 || true
     group_name="$(awk -F: -v gid="$device_gid" '$3 == gid { print $1; exit }' /etc/group)"
   fi
   if [ -n "$group_name" ]; then
-    addgroup node "$group_name" >/dev/null 2>&1 || true
+    if ! usermod -a -G "$group_name" node; then
+      echo "[entrypoint] warning: could not grant GPU group $device_gid to the runtime user" >&2
+    fi
   fi
 }
 
@@ -71,8 +73,8 @@ if [ "$recorded_owner" != "$desired_owner" ] || [ "$actual_owner" != "$desired_o
 fi
 chmod 700 "$state_dir"
 
-if [ -d /captures ] && ! su-exec node sh -c 'test -r /captures && test -x /captures'; then
+if [ -d /captures ] && ! gosu node sh -c 'test -r /captures && test -x /captures'; then
   echo "[entrypoint] warning: PUID=$stash_uid PGID=$stash_gid cannot read /captures; adjust IDs or host ACLs" >&2
 fi
 
-exec su-exec node "$@"
+exec gosu node "$@"
