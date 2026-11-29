@@ -23,6 +23,9 @@
 
     const meta = await res.json();
     const src = '/s/' + token + '/file';
+    const isJpegXr = /\.jxr$/i.test(meta.name);
+    $('shareDownload').href = src;
+    $('shareDownload').download = meta.name;
     const expires = new Date(meta.expiresAt);
     const now = new Date();
     const diffHours = Math.max(0, Math.round((expires - now) / (1000 * 60 * 60)));
@@ -38,6 +41,9 @@
     if (meta.type === 'video') {
       const player = window.buildVideoPlayer(src);
       mediaWrap.appendChild(player);
+    } else if (isJpegXr) {
+      statusLabel.textContent = 'SHARED JPEG XR';
+      mediaWrap.appendChild(window.buildJpegXrViewer(meta.name, '/s/' + token + '/rendition'));
     } else {
       const img = document.createElement('img');
       img.src = src;

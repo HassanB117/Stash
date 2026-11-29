@@ -1,8 +1,8 @@
 # Stash v1.6.0 — Library Reliability Update
 
-- **Release status** — Phases 0 and 1 are complete. Phase 2 passed local container verification. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 13 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 2 is implemented and locally verified. Item 2.3 awaits native Linux CI on this revision. [Phase 1 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46314364835).
+- **Release status** — Phases 0 through 2 are complete. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 17 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 3 JPEG XR viewing is implemented and locally verified. Item 3.1 awaits native Linux CI. Verified SDR companion fallback in item 3.4 depends on Phase 4. [Phase 2 CI passed](https://github.com/HassanB117/Stash/actions/runs/46316220691).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -117,35 +117,39 @@ A headless Edge Settings check with fixture API responses verified category stat
   - [x] Require nonempty, structurally valid output, compatible source timestamps and render characteristics, and corroborating source evidence. A unique filename match alone supplies insufficient provenance.
   - [x] Reuse validated compatible JPEG thumbnails and video previews where identity is supported. Regenerate stale, corrupt, incompatible, and ambiguous outputs. Treat a shared PNG/JXR legacy thumbnail as ambiguous and never infer which source produced it.
   - [x] Verify the reuse and regeneration decisions with real generated artifacts, including same-name files from a different library.
-- [ ] **2.3 Make migration automatic and restart-safe.**
+- [x] **2.3 Make migration automatic and restart-safe.**
   - [x] Migrate in bounded background batches. Publish and validate each replacement before considering retirement of its legacy object. Keep unpaired legacy orphans visible for separate confirmed management.
-  - [ ] Verify interruption at publication and journal updates, repeated startup, offline or partial scans, native Linux and Docker state directories, and preserved settings, authentication, favorites and valid shares.
+  - [x] Verify interruption at publication and journal updates, repeated startup, offline or partial scans, native Linux and Docker state directories, and preserved settings, authentication, favorites and valid shares.
 - [x] **2.4 Show migration progress and outcomes.**
   - [x] Report discovered entries, migrated entries, regeneration required, ambiguous, invalid, orphaned, failed, processed, and total in terminal logs and Settings. Explain which counters overlap.
   - [x] Verify counts reconcile across interruption and retry, unknown totals are shown correctly, and the gallery remains usable during migration.
 
 Linux Node 22 passed six migration fixtures, including extension collisions, explicit case semantics after relocation, an unrelated same-name capture under another root, byte-identical JPEG/MP4 imports, recovery after publication, transient failures and inventory changes. A read-only Docker mount supplied one real image for a separate disposable-copy test. Its thumbnail migrated and the original SHA-256 was unchanged. The amd64 packaged Docker smoke preserved the legacy JPEG, both originals, state files and relocated share through two runtime identities.
 
-The authenticated API fixture held a migration worker mid-check while login, capture browsing and progress reads succeeded. Headless Edge displayed both indeterminate and known progress totals from fixture API responses. The Linux amd64 Node 22 and 24 suites and the emulated ARM64 Node 24 suite passed 38/38 each. Native Linux confirmation of this revision is pending CI after an approved push.
+The authenticated API fixture held a migration worker mid-check while login, capture browsing and progress reads succeeded. Headless Edge displayed both indeterminate and known progress totals from fixture API responses. The Linux amd64 Node 22 and 24 suites and the emulated ARM64 Node 24 suite passed 38/38 each. Native Linux CI passed on amd64 and ARM64 with Node 22 and 24. The packaged Docker upgrade smoke passed on both architectures. [Phase 2 CI](https://github.com/HassanB117/Stash/actions/runs/46316220691)
 
 ## Phase 3 — Proper JPEG XR support
 
 - [ ] **3.1 Support functional decoder detection per platform.**
-  - [ ] Use the verified Linux decoder paths and Docker packaging selected in Phase 0. Try FFmpeg when an actual JPEG XR decode proves support, and use the qualified Linux fallback where needed.
+  - [x] Use the verified Linux decoder paths and Docker packaging selected in Phase 0. Try FFmpeg when an actual JPEG XR decode proves support, and use the qualified Linux fallback where needed.
   - [ ] Verify the selected decoder and intermediate across supported native Linux and container architectures and pixel formats. Reopen the Phase 0 packaging decision if the decoder cannot produce the precision needed for the approved HDR-to-SDR pipeline.
-  - [ ] Verify actual fixture decoding, detection caching, and diagnostics for missing tools, unsupported pixel formats, and corrupt input.
-- [ ] **3.2 Generate browser-compatible images.**
-  - [ ] Generate distinct thumbnail and full-resolution viewing renditions in the cache. Wire gallery, lightbox, and public share display to the appropriate assets with original downloads available.
-  - [ ] Verify resolution, aspect ratio, content type, browser display, and byte-for-byte original download on supported environments.
-- [ ] **3.3 Handle dynamic range and color.**
-  - [ ] Inspect source color metadata and pixel format. Preserve precision through the intermediate stage, apply a validated HDR-to-SDR tone map when warranted, and label SDR output accurately.
-  - [ ] Verify representative SDR and HDR fixtures against reference dimensions and color or luminance checks. Investigate browser HDR support and advertise HDR display only after end-to-end validation.
+  - [x] Verify actual fixture decoding, detection caching, and diagnostics for missing tools, unsupported pixel formats, and corrupt input.
+- [x] **3.2 Generate browser-compatible images.**
+  - [x] Generate distinct thumbnail and full-resolution viewing renditions in the cache. Wire gallery, lightbox, and public share display to the appropriate assets with original downloads available.
+  - [x] Verify resolution, aspect ratio, content type, browser display, and byte-for-byte original download on supported environments.
+- [x] **3.3 Handle dynamic range and color.**
+  - [x] Inspect source color metadata and pixel format. Preserve precision through the intermediate stage, apply a validated HDR-to-SDR tone map when warranted, and label SDR output accurately.
+  - [x] Verify representative SDR and HDR fixtures against reference dimensions and color or luminance checks. Investigate browser HDR support and advertise HDR display only after end-to-end validation.
 - [ ] **3.4 Degrade gracefully.**
-  - [ ] Fall back to a verified SDR companion when authorized and available. Otherwise show a clear pending or unsupported-format state and offer the original download.
-  - [ ] Verify missing decoder and malformed input are reported with backoff and do not affect startup or unrelated files.
-- [ ] **3.5 Preserve public share compatibility.**
-  - [ ] Validate the share token, expiry, and associated original for the new rendition route. Preserve existing links, file endpoint behavior, authentication boundaries, no-store responses, and public rate limits.
-  - [ ] Verify a token cannot retrieve another capture or its original variants, and test expiry, source absence, reinstated storage, and legacy token layouts.
+  - [ ] Fall back to a verified SDR companion when authorized and available. Phase 4 supplies verified relationships. Pending and unavailable states and the original download were verified.
+  - [x] Verify missing decoder and malformed input are reported with backoff and do not affect startup or unrelated files.
+- [x] **3.5 Preserve public share compatibility.**
+  - [x] Validate the share token, expiry, and associated original for the new rendition route. Preserve existing links, file endpoint behavior, authentication boundaries, no-store responses, and public rate limits.
+  - [x] Verify a token cannot retrieve another capture or its original variants, and test expiry, source absence, reinstated storage, and legacy token layouts.
+
+Phase 3 verification includes the synthetic SDR fixture, a 640×360 scRGB half-float fixture with reference intensity patches, and a rotated 360×640 output. A read-only review counted 577 untagged half-float RGBA captures. Three 2560×1440 samples produced full-resolution SDR JPEGs and 480×270 thumbnails with matching original SHA-256 checksums.
+
+The JPEG XR HTTP suite verified byte-identical original downloads, valid and legacy token delivery, expired tokens, missing and reinstated sources, symlink substitution, and inaccessible authenticated routes. Headless Edge verified desktop gallery and lightbox rendering and mobile share rendering, original download links, and the failure placeholder. The browser tests used synthetic captures and a local test server. `npm run verify` passed 41/41 on Linux amd64 with Node 22 and 24, and on emulated Linux ARM64 with Node 24. The packaged image passed `npm run doctor` with both JPEG XR fixture probes. The Docker smoke verified that the full-resolution rendition checksum persisted across restart and a changed runtime UID.
 
 ## Phase 4 — HDR and SDR capture grouping
 

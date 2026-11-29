@@ -170,7 +170,7 @@ temporary and retained legacy bytes. **Clear** removes generated entries in the
 selected category across libraries. **Rebuild** clears that category and queues
 available replacements for the configured library. Both actions ask for
 confirmation. With background rendering enabled, later passes can refill a
-cleared category. Compatible image renditions are reserved for Phase 3.
+cleared category. The compatible images category contains full-resolution JPEG XR previews.
 
 ### Upgrading a v1.5.0 media cache
 
@@ -198,13 +198,24 @@ relocation script accepts `--legacy-case sensitive` or `--legacy-case insensitiv
 with `--apply`. With unknown case behavior, case-only matches are held for
 regeneration.
 
-### JPEG XR thumbnails
+### JPEG XR viewing
 
-Stash tries FFmpeg first, then `JxrDecApp`. The Docker image bundles a pinned,
-checksum-verified build of the maintained jxrlib fork and includes its license.
+Stash renders JPEG XR thumbnails and full-resolution SDR JPEGs in the background.
+The gallery uses thumbnails. The lightbox and public shares use the full-resolution
+SDR preview and offer a separate original download. A JPEG XR file can still be
+downloaded while its preview is pending or unavailable.
+
+Stash tries a functional FFmpeg decode for qualified SDR JPEG XR inputs and falls
+back to `JxrDecApp`. The Docker image bundles a pinned, checksum-verified build of
+the maintained jxrlib fork and includes its license.
 For a native Linux install, put a trusted compatible `JxrDecApp` on the service's
 `PATH`, or build the same revision. A C compiler, `make`, `curl` and `sha256sum`
 are needed at build time. Build tools stay out of the runtime image.
+
+Untagged linear scRGB RGBA captures use the decoder’s native half-float or float
+output and a highlight-compressing SDR tone curve. Previews are opaque. Custom ICC
+profiles and unqualified pixel formats fall back to the original download.
+Run `npm run doctor` to exercise both the SDR and scRGB decoder paths.
 
 ~~~bash
 # Debian or Ubuntu build prerequisites

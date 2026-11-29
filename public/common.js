@@ -38,6 +38,47 @@
   window.csrfFetch = csrfFetch;
   window.fetch = csrfFetch;
 
+  window.buildJpegXrViewer = function (name, url) {
+    const viewer = document.createElement('div');
+    viewer.className = 'jpeg-xr-viewer';
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'ghost';
+    retry.textContent = 'TRY AGAIN';
+    viewer.append(message, retry);
+
+    function load() {
+      message.hidden = false;
+      message.textContent = 'Loading JPEG XR preview…';
+      retry.hidden = true;
+      const image = document.createElement('img');
+      image.alt = name + ' · SDR preview';
+      image.addEventListener('load', () => {
+        message.hidden = true;
+        viewer.appendChild(image);
+      }, { once: true });
+      image.addEventListener('error', async () => {
+        let state;
+        try {
+          const response = await fetch(url, { cache: 'no-store' });
+          if (response.headers.get('Content-Type')?.startsWith('application/json')) state = (await response.json()).state;
+          else await response.body?.cancel();
+        } catch {}
+        message.textContent = state === 'pending' ? 'The JPEG XR preview is waiting for background rendering.' :
+          state === 'missing' ? 'This capture is unavailable.' :
+          'A compatible JPEG XR preview is unavailable. Download the original to open it in a compatible viewer.';
+        retry.hidden = state === 'missing';
+      }, { once: true });
+      image.src = url;
+    }
+
+    retry.addEventListener('click', load);
+    load();
+    return viewer;
+  };
+
   // Populate any [data-app-version] elements from /api/version so the UI
   // stays in lockstep with package.json without per-page hardcoded strings.
   function applyAppVersion() {

@@ -83,10 +83,10 @@ async function main() {
       } else {
         line('WARN', 'hardware encoders', 'none detected; software rendering remains available');
       }
-      try {
-        line('OK', 'JPEG XR thumbnails', `fixture decoded using ${await probeJpegXr()}`);
-      } catch (err) {
-        line('WARN', 'JPEG XR thumbnails', err.message);
+      for (const hdr of [false, true]) {
+        const label = hdr ? 'JPEG XR scRGB' : 'JPEG XR SDR';
+        try { line('OK', label, `fixture decoded using ${await probeJpegXr({ hdr })}`); }
+        catch (err) { line('WARN', label, err.message); }
       }
     } catch (err) {
       line('WARN', 'hardware encoders', `probe failed (${err.message})`);

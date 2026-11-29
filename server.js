@@ -18,7 +18,7 @@ const {
 } = require('./lib/runtime');
 const { libraryIdentity, requireSeparateStorage, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
-const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, maintainCache, migrateLegacy, migration } = require('./thumbs');
+const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   isPathInside,
@@ -312,9 +312,6 @@ function saveConfig(cfg) {
   writeJsonFileSync(CONFIG_FILE, cfg, true);
   configCache = cfg;
   try { configCacheMtime = fs.statSync(CONFIG_FILE).mtimeMs; } catch {}
-}
-function safeDecodeURI(s) {
-  return typeof s === 'string' ? s : null;
 }
 function isConfigured() {
   const cfg = loadConfig();
@@ -869,7 +866,7 @@ app.post('/api/cache/:category/:action', requireAuth, mutationLimiter, requireCs
     store.prepare(libraryIdentity(root));
     const { removed, generation } = await store.clear(category);
     await store.survey();
-    const scheduled = action === 'rebuild' && category !== 'rendition' &&
+    const scheduled = action === 'rebuild' &&
       store.generation(category) === generation && loadConfig().capturesPath === root;
     if (scheduled) queueLibrary({ category });
     res.json({ removed, scheduled });
@@ -1291,15 +1288,43 @@ function getVideoDuration(filePath) {
 }
 
 app.get('/files/*', requireAuth, fileLimiter, (req, res) => {
-  const relPath = safeDecodeURI(req.params[0]);
-  if (relPath == null) return res.status(400).send('bad path');
-  const fullPath = resolveCaptureFile(relPath);
+  const fullPath = resolveCaptureFile(req.params[0]);
   if (!fullPath) return res.status(404).send('not found');
   res.set('Cache-Control', 'private, max-age=3600');
   if (path.extname(fullPath).toLowerCase() === '.jxr') {
     res.set('Content-Type', 'image/vnd.ms-photo');
   }
   res.sendFile(fullPath);
+});
+
+function sendDerivative(res, next, file, category, privateView) {
+  if (privateView) {
+    res.set('Cache-Control', 'private, no-cache');
+    res.set('ETag', file.etag);
+  }
+  res.type(FORMATS[category]);
+  res.sendFile(file.path, { cacheControl: false, lastModified: false, etag: false }, err => {
+    file.close();
+    if (err && !res.headersSent) res.status(404).end();
+    else if (err) next(err);
+  });
+}
+
+function sendJpegXrRendition(res, next, root, relative, privateView) {
+  try {
+    const file = lookup(root, relative, 'rendition', { exact: !privateView });
+    if (file) return sendDerivative(res, next, file, 'rendition', privateView);
+    const state = jpegXrStatus(root, relative);
+    return res.status(state === 'pending' ? 202 : state === 'missing' ? 404 : 422).json({ state });
+  } catch { return res.status(404).json({ state: 'missing' }); }
+}
+
+app.get('/rendition/*', requireAuth, thumbLimiter, (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const relative = req.params[0];
+  const fullPath = resolveCaptureFile(relative);
+  if (!fullPath || path.extname(fullPath).toLowerCase() !== '.jxr') return res.status(404).json({ state: 'missing' });
+  return sendJpegXrRendition(res, next, loadConfig().capturesPath, relative, true);
 });
 
 // Source authorization and revision checks run even for conditional requests.
@@ -1314,13 +1339,7 @@ for (const [route, category] of [['/thumb/*', 'thumbnail'], ['/preview/*', 'prev
       file = lookup(cfg.capturesPath, relative, category);
     } catch { return res.status(404).end(); }
     if (!file) return res.status(404).end();
-    res.set('Cache-Control', 'private, no-cache');
-    res.set('ETag', file.etag);
-    res.type(FORMATS[category]);
-    res.sendFile(file.path, { cacheControl: false, lastModified: false, etag: false }, err => {
-      file.close();
-      if (err) next(err);
-    });
+    sendDerivative(res, next, file, category, true);
   });
 }
 
@@ -1356,6 +1375,30 @@ app.get('/s/:token/file', publicShareLimiter, (req, res) => {
     res.set('Content-Type', 'image/vnd.ms-photo');
   }
   res.sendFile(fullPath);
+});
+
+app.get('/s/:token/rendition', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+}, publicShareLimiter, (req, res, next) => {
+  const row = getShare(req.params.token);
+  const fullPath = row && resolveSharedFile(row);
+  if (!fullPath || path.extname(fullPath).toLowerCase() !== '.jxr' ||
+      (row.abs_path && row.abs_path !== fullPath)) return res.status(404).json({ state: 'missing' });
+  const activeRoot = loadConfig()?.capturesPath;
+  for (const root of new Set([activeRoot, row.root_real_path])) {
+    if (!root || !path.isAbsolute(root)) continue;
+    let real;
+    try { real = fs.realpathSync.native(root); }
+    catch { continue; }
+    if (!isPathInside(real, fullPath)) continue;
+    const relative = path.relative(real, fullPath);
+    // Legacy rows only store a relative name. Keep the preview scoped to
+    // that name even if it has since become an in-library symlink.
+    if (!row.abs_path && path.normalize(row.file_path) !== relative) continue;
+    return sendJpegXrRendition(res, next, root, relative, false);
+  }
+  return res.status(404).json({ state: 'missing' });
 });
 
 app.get('/s/:token/meta', publicShareLimiter, (req, res) => {

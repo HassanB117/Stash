@@ -119,44 +119,52 @@ test('JPEG XR tries FFmpeg first and falls back to a bounded Linux decoder', asy
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stash-jxr-test-'));
   const source = path.join(root, 'capture.jxr');
   const destination = path.join(root, 'capture.jpg');
+  const { renderJpegXr } = require('../lib/jpeg-xr');
+  const info = { width: 32, height: 24, orientation: 0, linear: false };
   fs.writeFileSync(source, 'fixture');
   try {
     const tmpDir = path.join(root, 'tmp');
+    fs.mkdirSync(tmpDir);
+    const inspect = () => info;
+    const validate = async () => {
+      assert.ok(fs.existsSync(destination));
+      return info;
+    };
     await assert.rejects(
-      thumbs._test.makeImageThumb(source, destination, {
-        tmpDir,
-        runFfmpegFn: async () => { throw new Error('decoder missing'); },
-        decodeJpegXrFn: async () => { throw new Error('JxrDecApp was not found on PATH'); },
+      renderJpegXr(source, destination, 'thumbnail', tmpDir, {
+        inspect,
+        encode: async () => { throw new Error('decoder missing'); },
+        decode: async () => { throw new Error('JxrDecApp was not found on PATH'); },
       }),
-      /JPEG XR thumbnail failed: JxrDecApp was not found on PATH/
+      /JPEG XR conversion failed: JxrDecApp was not found on PATH/
     );
     assert.deepEqual(fs.readdirSync(tmpDir), []);
 
     const calls = [];
-    const engine = await thumbs._test.makeImageThumb(source, destination, {
-      tmpDir,
-      runFfmpegFn: async (args) => {
-        calls.push(args);
+    const engine = await renderJpegXr(source, destination, 'thumbnail', tmpDir, {
+      inspect, validate,
+      encode: async (input) => {
+        calls.push(input);
         if (calls.length === 1) return; // Some builds exit without output.
-        assert.equal(path.extname(args[args.indexOf('-i') + 1]), '.tif');
+        assert.equal(path.extname(input), '.tif');
         fs.writeFileSync(destination, 'rendered');
       },
-      decodeJpegXrFn: async (input, output) => {
+      decode: async (input, output) => {
         assert.equal(input, source);
         fs.writeFileSync(output, 'converted');
       },
     });
-    assert.equal(engine, 'JxrDecApp');
+    assert.equal(engine, 'JxrDecApp (SDR)');
     assert.equal(calls.length, 2);
     assert.equal(fs.readFileSync(destination, 'utf8'), 'rendered');
     assert.deepEqual(fs.readdirSync(tmpDir), []);
     assert.equal(fs.readFileSync(source, 'utf8'), 'fixture');
 
-    assert.equal(await thumbs._test.makeImageThumb(source, destination, {
-      tmpDir,
-      runFfmpegFn: async () => fs.writeFileSync(destination, 'direct render'),
-      decodeJpegXrFn: async () => assert.fail('The direct decoder succeeded'),
-    }), 'FFmpeg');
+    assert.equal(await renderJpegXr(source, destination, 'thumbnail', tmpDir, {
+      inspect, validate,
+      encode: async () => fs.writeFileSync(destination, 'direct render'),
+      decode: async () => assert.fail('The direct decoder succeeded'),
+    }), 'FFmpeg (SDR)');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

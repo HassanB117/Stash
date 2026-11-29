@@ -70,7 +70,15 @@ async function main() {
     assert.deepEqual(fs.readFileSync(testSource), fs.readFileSync(JPEG_XR_TEST_IMAGE));
     const corrupt = path.join(gameDir, 'invalid.jxr');
     fs.writeFileSync(corrupt, 'invalid JPEG XR');
-    await assert.rejects(thumbs._test.makeImageThumb(corrupt, path.join(dataDir, 'invalid.jpg')), /JPEG XR thumbnail failed/);
+    const { renderJpegXr, probeJpegXr } = require('../lib/jpeg-xr');
+    await assert.rejects(renderJpegXr(corrupt, path.join(dataDir, 'invalid.jpg'), 'thumbnail', dataDir), /Invalid JPEG XR header/);
+    const firstProbe = probeJpegXr({ hdr: true });
+    assert.equal(probeJpegXr({ hdr: true }), firstProbe);
+    assert.equal(await firstProbe, 'JxrDecApp (scRGB to SDR)');
+    const rendition = thumbs.lookup(capturesDir, jxr, 'rendition');
+    assert.ok(rendition);
+    try { assert.deepEqual(await thumbs.getImageMeta(rendition.path), { width: 32, height: 24 }); }
+    finally { rendition.close(); }
   }
   process.stdout.write(`Media smoke test passed on ${runtime.getPlatformInfo().label}.\n`);
 }

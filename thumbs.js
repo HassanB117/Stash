@@ -2,14 +2,12 @@
 
 const path = require('path');
 const fs = require('fs');
-const { randomUUID } = require('crypto');
-const os = require('node:os');
 const { BackgroundJobs } = require('./lib/background-jobs');
 const { MediaCache } = require('./lib/media-cache');
 const { libraryIdentity, describeSource, withPinnedSource, cacheEntry } = require('./lib/cache-identity');
 const { execFile } = require('child_process');
 const term = require('./term');
-const { decodeJpegXr, JPEG_XR_TEST_IMAGE } = require('./lib/jpeg-xr');
+const { renderJpegXr, probeJpegXr } = require('./lib/jpeg-xr');
 const {
   DATA_DIR,
   formatProcessError,
@@ -280,55 +278,18 @@ async function pickVideoEncodeArgs() {
 
 // ── Image thumbs ──────────────────────────────────────────────────────
 
-async function makeImageThumb(src, dest, options = {}) {
-  await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-  const runFfmpegFn = options.runFfmpegFn || runFfmpeg;
-  const decodeJpegXrFn = options.decodeJpegXrFn || decodeJpegXr;
-  const tmpDir = options.tmpDir || path.dirname(dest);
-  const isJpegXr = path.extname(src).toLowerCase() === '.jxr';
-
-  const render = (input) =>
-    runFfmpegFn([
-      '-hide_banner', '-loglevel', 'error',
-      '-protocol_whitelist', 'file',
-      '-i', input,
-      '-vf', THUMB_SCALE_FILTER,
-      '-frames:v', '1',
-      '-q:v', '4',
-      '-f', 'image2',
-      '-y', dest,
-    ], 30000);
-
-  try {
-    await render(src);
-    if (isJpegXr && !(await hasRenderedOutput(dest))) {
-      throw new Error('FFmpeg did not produce an image');
-    }
-    return 'FFmpeg';
-  } catch (directError) {
-    if (!isJpegXr) throw directError;
-    await fs.promises.unlink(dest).catch(() => {});
-    await fs.promises.mkdir(tmpDir, { recursive: true });
-    const intermediate = path.join(tmpDir, `jxr-${randomUUID()}.tif`);
-    try {
-      await decodeJpegXrFn(src, intermediate);
-      if (!(await hasRenderedOutput(intermediate))) throw new Error('decoder did not produce an image');
-      await render(intermediate);
-      if (!(await hasRenderedOutput(dest))) throw new Error('FFmpeg did not produce a thumbnail');
-      return 'JxrDecApp';
-    } catch (fallbackError) {
-      throw new Error(`JPEG XR thumbnail failed: ${fallbackError.message}`);
-    } finally {
-      await fs.promises.unlink(intermediate).catch(() => {});
-    }
-  }
-}
-
-async function probeJpegXr() {
-  const probe = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'stash-jxr-probe-'));
-  const output = path.join(probe, 'probe.jpg');
-  try { return await makeImageThumb(JPEG_XR_TEST_IMAGE, output); }
-  finally { await fs.promises.rm(probe, { recursive: true, force: true }); }
+async function makeImageThumb(src, dest) {
+  await runFfmpeg([
+    '-hide_banner', '-loglevel', 'error',
+    '-protocol_whitelist', 'file',
+    '-i', src,
+    '-vf', THUMB_SCALE_FILTER,
+    '-frames:v', '1',
+    '-q:v', '4',
+    '-f', 'image2',
+    '-y', dest,
+  ], 30000);
+  return 'FFmpeg';
 }
 
 // ── Video thumb + preview ──────────────────────────────────────────────
@@ -434,11 +395,18 @@ async function maintainCache(root) {
   } });
 }
 
-function lookup(root, relative, category) {
+function lookup(root, relative, category, { exact = false } = {}) {
   const library = libraryIdentity(root);
   getCache().prepare(library);
   const entry = entryFor(library, relative, category);
-  return entry && getCache().open(entry);
+  if (!entry || (exact && entry.source.relative !== relative)) return null;
+  return getCache().open(entry);
+}
+
+function jpegXrStatus(root, relative) {
+  const entry = entryFor(libraryIdentity(root), relative, 'rendition');
+  if (!entry) return 'missing';
+  return jobs.inBackoff(entry.key + '/' + getCache().generation('rendition')) ? 'unavailable' : 'pending';
 }
 
 async function renderEntry(store, library, root, entry, generation, currentRoot) {
@@ -460,10 +428,10 @@ async function renderEntry(store, library, root, entry, generation, currentRoot)
       if (path.extname(original).toLowerCase() === '.jxr') {
         const input = path.join(tmpDir, 'input.jxr');
         fs.symlinkSync(source, input);
-        try { return await makeImageThumb(input, output, { tmpDir }); }
+        try { return await renderJpegXr(input, output, entry.category, tmpDir); }
         finally { fs.unlinkSync(input); }
       }
-      return await makeImageThumb(source, output, { tmpDir });
+      return await makeImageThumb(source, output);
     }), current);
 }
 
@@ -483,7 +451,10 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, curr
     const source = describeSource(library, file.path);
     if (!source) continue;
     let scheduled = false;
-    for (const kind of file.type === 'video' ? ['thumbnail', 'preview'] : ['thumbnail']) {
+    const kinds = ['thumbnail'];
+    if (file.type === 'video') kinds.push('preview');
+    if (/\.jxr$/i.test(source.relative)) kinds.push('rendition');
+    for (const kind of kinds) {
       if (category && category !== kind) continue;
       const entry = cacheEntry(source, kind, { mode: renderMode, device: hardwareDevice });
       const generation = generations.get(kind);
@@ -527,6 +498,7 @@ module.exports = {
   migrateLegacy,
   maintainCache,
   lookup,
+  jpegXrStatus,
   setRenderMode,
   getHardwareDevice,
   getRenderCapabilities,

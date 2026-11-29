@@ -62,7 +62,8 @@ verify_runtime() {
       docker exec --user "$uid:$gid" "$container" sh -ec '
         set -- /app/data/media-cache-v2/thumbnail/[0-9a-f]*/output.jpg
         test "$#" = 2 && test -s "$1" && test -s "$2" &&
-        test -s /app/data/media-cache-v2/preview/[0-9a-f]*/output.mp4
+        test -s /app/data/media-cache-v2/preview/[0-9a-f]*/output.mp4 &&
+        test -s /app/data/media-cache-v2/rendition/[0-9a-f]*/output.jpg
       '; then
       ready=true
       break
@@ -105,7 +106,7 @@ verify_runtime 1000 1000
 docker logs "$container" 2>&1 | grep -q 'hardware mode selected but no hardware encoder available - using software'
 docker exec --user 1000:1000 "$container" sh -ec '
   sha256sum /app/data/config.json /app/data/favorites.json /app/data/shares.json /app/data/session.secret \
-    /app/data/media-cache-v2/thumbnail/*/output.jpg /app/data/media-cache-v2/preview/*/output.mp4 > /app/data/persisted.sha256
+    /app/data/media-cache-v2/thumbnail/*/output.jpg /app/data/media-cache-v2/preview/*/output.mp4 /app/data/media-cache-v2/rendition/*/output.jpg > /app/data/persisted.sha256
 '
 docker rm -f "$container" >/dev/null
 container=''

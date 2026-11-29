@@ -2,7 +2,7 @@
 
 ## Start here
 
-- Read [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before implementation. Follow the current authorized scope and acceptance criteria. Phases 0 and 1 are complete within the approved local scope. Phase 2 implementation is authorized. Its separate native Linux verification is assigned to CI. Phase 3 requires authorization.
+- Read [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before implementation. Follow the current authorized scope and acceptance criteria. Phases 0 through 2 are complete. Phase 3 is authorized. Start Phase 4 only when authorized.
 - Update `ROADMAP.md` immediately after each implemented and verified task. Include the test command, fixture, result, or CI link. Keep child tasks and acceptance checks visible, recalculate progress, and check a parent only when its children and acceptance criteria pass. Document decisions, blockers, skipped coverage, and measured results.
 - Obtain explicit approval before committing, pushing, or publishing release changes. Prepare version references only at the authorized and verified release stage.
 

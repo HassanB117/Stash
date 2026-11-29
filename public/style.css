@@ -2194,3 +2194,34 @@ main.grid > .tile > video {
     padding: 10px 10px calc(60px + env(safe-area-inset-bottom, 0px) + 12px) !important;
   }
 }
+.jpeg-xr-viewer {
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+}
+
+.jpeg-xr-viewer img {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+}
+
+.jpeg-xr-viewer p {
+  padding: 12px 20px;
+  max-width: 36ch;
+}
+
+.jpeg-xr-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.jpeg-xr-placeholder[hidden], .jpeg-xr-download[hidden], .tile img[data-jxr-thumb][hidden] { display: none; }
+.jpeg-xr-download { color: var(--text); text-decoration: underline; }
+.share-info .jpeg-xr-download { display: inline-block; margin-top: 12px; }

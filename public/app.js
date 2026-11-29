@@ -494,9 +494,12 @@
     var safePath    = escapeHtml(item.path);
     var tileLabel   = escapeHtml(gameLabel.slice(0, 24));
     var ariaLabel   = escapeHtml('Open ' + item.name + ' from ' + gameLabel);
+    var jpegXr     = /\.jxr$/i.test(item.path);
     var media      = item.type === 'video'
       ? '<video poster="' + thumbUrl + '" muted loop preload="none" playsinline data-src="' + previewUrl + '" data-file="' + fileUrl + '"></video><div class="badge" data-dur-badge data-dur-path="' + safePath + '"><span class="badge-icon" aria-hidden="true">▶</span><span class="badge-text">CLIP</span></div>'
-      : '<img src="' + thumbUrl + '" alt="' + safeName + '" loading="lazy" data-fallback="' + fileUrl + '">';
+      : '<img src="' + thumbUrl + (jpegXr ? '&amp;jxr=3' : '') + '" alt="' + safeName + '" loading="lazy"' +
+        (jpegXr ? ' data-jxr-thumb><span class="jpeg-xr-placeholder" hidden>JPEG XR · Preview unavailable</span>' :
+          ' data-fallback="' + fileUrl + '">');
     return '<div class="tile" role="button" tabindex="0" data-index="' + i + '" aria-label="' + ariaLabel + '">' +
       '<button type="button" class="tile-star' + (starred ? ' starred' : '') +
         '" data-path="' + safePath + '" aria-label="' + (starred ? 'Unstar ' : 'Star ') + safeName +
@@ -522,6 +525,15 @@
         toggleFavorite(item.path);
       });
 
+      const jxrThumb = tile.querySelector('[data-jxr-thumb]');
+      if (jxrThumb) {
+        const showPlaceholder = () => {
+          jxrThumb.hidden = true;
+          tile.querySelector('.jpeg-xr-placeholder').hidden = false;
+        };
+        jxrThumb.addEventListener('error', showPlaceholder, { once: true });
+        if (jxrThumb.complete && jxrThumb.naturalWidth === 0) showPlaceholder();
+      }
       var img = tile.querySelector('img[data-fallback]');
       if (img) {
         img.addEventListener('error', function () {
@@ -731,8 +743,14 @@
 
     var fileUrl = '/files/' + encodeURIComponent(item.path);
     lbContent.innerHTML = '';
+    const download = $('lbDownload');
+    download.href = fileUrl;
+    download.download = item.name;
+    download.hidden = !/\.jxr$/i.test(item.path);
     if (item.type === 'video') {
       lbContent.appendChild(buildVideoPlayer(fileUrl));
+    } else if (!download.hidden) {
+      lbContent.appendChild(buildJpegXrViewer(item.name, '/rendition/' + encodeURIComponent(item.path)));
     } else {
       var img = document.createElement('img');
       img.src = fileUrl;
@@ -977,7 +995,7 @@
       if (!response.ok) throw new Error(result.error || 'Cache operation failed');
       msg.textContent = result.removed + (result.removed === 1 ? ' entry cleared.' : ' entries cleared.');
       if (result.scheduled) msg.textContent += ' Rebuild queued.';
-      else if (action === 'rebuild') msg.textContent += ' This version has no compatible image renderer.';
+      else if (action === 'rebuild') msg.textContent += ' Rebuild was superseded.';
       await loadCacheStats();
     } catch (err) { msg.textContent = err.message || 'Cache operation failed'; }
     finally { $('cacheClear').disabled = $('cacheRebuild').disabled = false; }
