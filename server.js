@@ -16,8 +16,9 @@ const {
   ensurePrivateDirectory,
   getPlatformInfo,
 } = require('./lib/runtime');
+const { libraryIdentity, requireSeparateStorage, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
-const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, clearVideoPreviews, thumbAbsPath, previewAbsPath } = require('./thumbs');
+const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, maintainCache } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   isPathInside,
@@ -168,7 +169,15 @@ const MAX_PASSWORD_LENGTH = readPositiveIntEnv('MAX_PASSWORD_LENGTH', 1024);
 const SESSION_MAX_AGE = readPositiveIntEnv('SESSION_MAX_AGE', 7 * 24 * 60 * 60 * 1000);
 const REQUIRE_SETUP_TOKEN = readBooleanEnv('REQUIRE_SETUP_TOKEN', true);
 
+const configuredRoot = readConfigFromDisk()?.capturesPath;
+let initialLibrary;
+if (configuredRoot) {
+  try { initialLibrary = libraryIdentity(configuredRoot); }
+  catch { /* An offline library must still allow login and settings changes. */ }
+}
+if (initialLibrary) requireSeparateStorage(initialLibrary, DATA_DIR);
 assertDirectoryWritable(DATA_DIR);
+getCache(); // Fence other writers before initializing session or configuration files.
 
 const CAPTURE_CACHE_TTL = readPositiveIntEnv('CAPTURE_CACHE_TTL', 5000);
 const FILE_META_CACHE_LIMIT = readPositiveIntEnv('FILE_META_CACHE_LIMIT', 500);
@@ -806,6 +815,59 @@ function getCapturesSnapshot(force = false) {
   return promise;
 }
 
+// Snapshot and category generations belong to the initiating request. A path
+// change or confirmed clear while the scan is in flight cancels stale work.
+async function renderLibrary(options = {}) {
+  const root = loadConfig()?.capturesPath;
+  if (!root) return;
+  const store = getCache();
+  const generations = new Map(store.generations);
+  const currentRoot = () => loadConfig()?.capturesPath === root;
+  if (options.maintenance) await maintainCache(root);
+  else store.prepare(libraryIdentity(root));
+  const snapshot = await getCapturesSnapshot(true);
+  if (currentRoot()) {
+    await pregenerate(snapshot, root, { ...options, generations, currentRoot });
+    await store.survey();
+  }
+}
+
+function queueLibrary(options) {
+  renderLibrary(options).catch(err => term.logError('render', err.message));
+}
+
+function queueMaintenance() {
+  if (!isConfigured()) return;
+  if (PREGENERATE_THUMBS) queueLibrary({ limit: PREGENERATE_THUMBS_LIMIT, maintenance: true });
+  else maintainCache(loadConfig().capturesPath).catch(err => term.logWarn('cache', err.message));
+}
+
+app.get('/api/cache', requireAuth, fileMetaLimiter, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const snapshot = getCache().stats;
+  if (!snapshot) return res.status(202).json({ pending: true });
+  res.json({ ...snapshot.value, measuredAt: snapshot.at });
+});
+
+app.post('/api/cache/:category/:action', requireAuth, mutationLimiter, requireCsrf, async (req, res) => {
+  const { category, action } = req.params;
+  if (!Object.hasOwn(FORMATS, category) || !['clear', 'rebuild'].includes(action)) {
+    return res.status(400).json({ error: 'Unknown cache operation' });
+  }
+  if (req.body?.confirm !== true) return res.status(400).json({ error: 'Confirmation required' });
+  try {
+    const root = loadConfig().capturesPath;
+    const store = getCache();
+    store.prepare(libraryIdentity(root));
+    const { removed, generation } = await store.clear(category);
+    await store.survey();
+    const scheduled = action === 'rebuild' && category !== 'rendition' &&
+      store.generation(category) === generation && loadConfig().capturesPath === root;
+    if (scheduled) queueLibrary({ category });
+    res.json({ removed, scheduled });
+  } catch { res.status(503).json({ error: 'Cache or library unavailable' }); }
+});
+
 // --- Routes ---
 
 app.get('/', (req, res) => {
@@ -867,6 +929,8 @@ app.post('/api/setup/complete', setupLimiter, requireSetupNotDone, requireSetupT
     return res.status(400).json({ error: 'cannot access captures folder' });
   }
 
+  try { requireSeparateStorage(libraryIdentity(capturesPath), DATA_DIR); }
+  catch { return res.status(400).json({ error: 'Capture and state directories must be separate' }); }
   const passwordHash = await bcrypt.hash(password, 12);
   const sessionSecret = getSessionSecret();
   // Re-check after the async bcrypt: another concurrent setup request may have completed
@@ -895,6 +959,7 @@ app.post('/api/setup/complete', setupLimiter, requireSetupNotDone, requireSetupT
   captureCache.value = {};
   setRenderMode(mode, device);
   res.json({ ok: true });
+  queueMaintenance();
 });
 
 app.get('/login', (req, res) => {
@@ -1048,15 +1113,7 @@ app.post('/api/config/render-mode', requireAuth, mutationLimiter, requireCsrf, a
   setRenderMode(mode, hardwareDevice);
   term.logInfo('render', `${term.badge('MODE', 'accent')} ${mode} (${hardwareDevice})`);
   res.json({ ok: true, mode, hardwareDevice, rerendering: changed });
-  if (changed) {
-    try {
-      const removed = await clearVideoPreviews();
-      term.logInfo('render', `${term.badge('RESET', 'warn')} cleared ${removed} cached preview(s); regenerating with ${mode}`);
-      pregenerate(await getCapturesSnapshot(true), resolveCaptureFile);
-    } catch (err) {
-      term.logError('render', `regenerate after mode switch failed: ${err.message}`);
-    }
-  }
+  if (changed) queueLibrary({ category: 'preview' });
 });
 
 app.post('/api/config/path', requireAuth, mutationLimiter, requireCsrf, (req, res) => {
@@ -1068,12 +1125,14 @@ app.post('/api/config/path', requireAuth, mutationLimiter, requireCsrf, (req, re
       return res.status(400).json({ error: 'folder does not exist' });
     }
     const cfg = loadConfig();
+    requireSeparateStorage(libraryIdentity(resolved), DATA_DIR);
     cfg.capturesPath = resolved;
     saveConfig(cfg);
     captureCache.stamp = 0;
     captureCache.key = '';
     captureCache.value = {};
     res.json({ ok: true, capturesPath: resolved });
+    queueMaintenance();
   } catch {
     res.status(400).json({ error: 'cannot access folder' });
   }
@@ -1235,37 +1294,27 @@ app.get('/files/*', requireAuth, fileLimiter, (req, res) => {
   res.sendFile(fullPath);
 });
 
-// Thumbnail and preview routes serve only files that were already rendered
-// by pregenerate (at startup, on the 5-minute rescan, or after a mode switch).
-// On-demand rendering was removed per user request — everything renders at
-// launch. Files added between scans return 404 until the next pregen pass.
-app.get('/thumb/*', requireAuth, thumbLimiter, (req, res) => {
-  const relPath = safeDecodeURI(req.params[0]);
-  if (relPath == null) return res.status(400).send('bad path');
-  const cfg = loadConfig();
-  const fullSrcPath = resolveCaptureFile(relPath, cfg);
-  if (!fullSrcPath) return res.status(404).send('not found');
-  const canonical = canonicalCaptureRelPath(fullSrcPath, cfg);
-  if (!canonical) return res.status(404).send('not found');
-  const dest = thumbAbsPath(canonical);
-  if (!fs.existsSync(dest)) return res.status(404).send('thumbnail not ready');
-  res.set('Cache-Control', 'private, max-age=86400');
-  res.sendFile(dest);
-});
-
-app.get('/preview/*', requireAuth, thumbLimiter, (req, res) => {
-  const relPath = safeDecodeURI(req.params[0]);
-  if (relPath == null) return res.status(400).send('bad path');
-  const cfg = loadConfig();
-  const fullSrcPath = resolveCaptureFile(relPath, cfg);
-  if (!fullSrcPath) return res.status(404).send('not found');
-  const canonical = canonicalCaptureRelPath(fullSrcPath, cfg);
-  if (!canonical) return res.status(404).send('not found');
-  const dest = previewAbsPath(canonical);
-  if (!fs.existsSync(dest)) return res.status(404).send('preview not ready');
-  res.set('Cache-Control', 'private, max-age=86400');
-  res.sendFile(dest);
-});
+// Source authorization and revision checks run even for conditional requests.
+for (const [route, category] of [['/thumb/*', 'thumbnail'], ['/preview/*', 'preview']]) {
+  app.get(route, requireAuth, thumbLimiter, (req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    const cfg = loadConfig();
+    const relative = req.params[0]; // Express already decoded the wildcard once.
+    let file;
+    try {
+      if (!resolveCaptureFile(relative, cfg)) return res.status(404).end();
+      file = lookup(cfg.capturesPath, relative, category);
+    } catch { return res.status(404).end(); }
+    if (!file) return res.status(404).end();
+    res.set('Cache-Control', 'private, no-cache');
+    res.set('ETag', file.etag);
+    res.type(FORMATS[category]);
+    res.sendFile(file.path, { cacheControl: false, lastModified: false, etag: false }, err => {
+      file.close();
+      if (err) next(err);
+    });
+  });
+}
 
 app.post('/api/share', requireAuth, shareLimiter, requireCsrf, (req, res) => {
   const { filePath } = req.body;
@@ -1323,24 +1372,16 @@ app.use((err, req, res, next) => {
 });
 
 function startServer() {
-  return app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     printStartupBanner();
-
     if (isConfigured()) {
       const cfg = loadConfig();
       setRenderMode(normalizeRenderMode(cfg.renderMode), normalizeHardwareDevice(cfg.hardwareDevice));
-      if (PREGENERATE_THUMBS) {
-        (async () => {
-          try { pregenerate(await getCapturesSnapshot(true), resolveCaptureFile, PREGENERATE_THUMBS_LIMIT); }
-          catch (err) { term.logError('startup', `initial scan failed: ${err.message}`); }
-        })();
-        const pregenerateTimer = setInterval(async () => {
-          try { pregenerate(await getCapturesSnapshot(true), resolveCaptureFile, PREGENERATE_THUMBS_LIMIT); }
-          catch (err) { term.logError('pregen', `scan failed: ${err.message}`); }
-        }, 5 * 60 * 1000);
-        pregenerateTimer.unref();
-      }
     }
+    queueMaintenance();
+    const timer = setInterval(queueMaintenance, 5 * 60 * 1000);
+    timer.unref();
+    server.once('close', () => clearInterval(timer));
 
     // Warm the cross-platform tool/encoder probe even before setup so missing
     // media tools are reported once and setup can reuse the cached result.
@@ -1352,6 +1393,7 @@ function startServer() {
       term.logWarn('runtime', `media capability probe failed: ${err.message}`);
     });
   });
+  return server;
 }
 
 if (require.main === module) {

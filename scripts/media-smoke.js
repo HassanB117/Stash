@@ -39,34 +39,35 @@ async function main() {
       mtime: stat.mtimeMs,
     }],
   };
-  const sources = new Map([[relPath, source]]);
+  const jxr = 'Cross Platform Game/sample capture.jxr';
+  const testSource = path.join(capturesDir, jxr);
   if (requireJpegXr) {
     const { decodeJpegXr, JPEG_XR_TEST_IMAGE } = require('../lib/jpeg-xr');
-    const testSource = path.join(gameDir, 'sample capture.jxr');
     const intermediate = path.join(dataDir, 'fallback output.tif');
     fs.copyFileSync(JPEG_XR_TEST_IMAGE, testSource);
     await decodeJpegXr(testSource, intermediate);
     assert.deepEqual(await thumbs.getImageMeta(intermediate), { width: 32, height: 24 });
 
-    const jpegXrPath = 'Cross Platform Game/sample capture.jxr';
-    sources.set(jpegXrPath, testSource);
     captures['Cross Platform Game'].push({
-      name: 'sample capture.jxr', path: jpegXrPath, type: 'image', mtime: fs.statSync(testSource).mtimeMs,
+      name: 'sample capture.jxr', path: jxr, type: 'image', mtime: fs.statSync(testSource).mtimeMs,
     });
   }
-  await thumbs.pregenerateOnce(captures, (value) => sources.get(value), sources.size);
+  await thumbs.pregenerate(captures, capturesDir);
 
-  const thumb = thumbs.thumbAbsPath(relPath);
-  const preview = thumbs.previewAbsPath(relPath);
-  assert.ok(fs.statSync(thumb).size > 0, 'thumbnail should be generated');
-  assert.ok(fs.statSync(preview).size > 0, 'preview should be generated');
+  for (const category of ['thumbnail', 'preview']) {
+    const output = thumbs.lookup(capturesDir, relPath, category);
+    assert.ok(output, category + ' should be generated');
+    output.close();
+  }
   const meta = await thumbs.getImageMeta(source);
   assert.deepEqual(meta, { width: 320, height: 240 });
   if (requireJpegXr) {
     const { JPEG_XR_TEST_IMAGE } = require('../lib/jpeg-xr');
-    const jxr = 'Cross Platform Game/sample capture.jxr';
-    assert.deepEqual(await thumbs.getImageMeta(thumbs.thumbAbsPath(jxr)), { width: 32, height: 24 });
-    assert.deepEqual(fs.readFileSync(sources.get(jxr)), fs.readFileSync(JPEG_XR_TEST_IMAGE));
+    const thumbnail = thumbs.lookup(capturesDir, jxr, 'thumbnail');
+    assert.ok(thumbnail, 'JPEG XR thumbnail should be generated');
+    try { assert.deepEqual(await thumbs.getImageMeta(thumbnail.path), { width: 32, height: 24 }); }
+    finally { thumbnail.close(); }
+    assert.deepEqual(fs.readFileSync(testSource), fs.readFileSync(JPEG_XR_TEST_IMAGE));
     const corrupt = path.join(gameDir, 'invalid.jxr');
     fs.writeFileSync(corrupt, 'invalid JPEG XR');
     await assert.rejects(thumbs._test.makeImageThumb(corrupt, path.join(dataDir, 'invalid.jpg')), /JPEG XR thumbnail failed/);

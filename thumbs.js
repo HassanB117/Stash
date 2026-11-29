@@ -1,21 +1,22 @@
-// Thumbnail and preview rendering. Owns everything under data/thumbs/.
-//
 // Encoder probes expire after five minutes or a render-mode change.
 
 const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('crypto');
+const os = require('node:os');
+const { BackgroundJobs } = require('./lib/background-jobs');
+const { MediaCache } = require('./lib/media-cache');
+const { libraryIdentity, describeSource, sourceSignature, cacheEntry } = require('./lib/cache-identity');
 const { execFile } = require('child_process');
 const term = require('./term');
 const { decodeJpegXr, JPEG_XR_TEST_IMAGE } = require('./lib/jpeg-xr');
 const {
-  THUMB_DIR,
+  DATA_DIR,
   formatProcessError,
   getPlatformInfo,
   probeMediaTools,
 } = require('./lib/runtime');
 
-const TMP_DIR = path.join(THUMB_DIR, '_tmp');
 const THUMB_SIZE = 480;
 const PREV_W = THUMB_SIZE;
 
@@ -36,42 +37,6 @@ const SOFTWARE_ENCODE_ARGS = ['-c:v', 'libx264', '-preset', 'fast', '-crf', '26'
 const YUV420_OUTPUT_ARGS = ['-pix_fmt', 'yuv420p'];
 const AUTO_HARDWARE_DEVICE = 'auto';
 
-// ── Path helpers ───────────────────────────────────────────────────────
-
-function getSafeRelPath(relPath) {
-  const normalized = path.normalize(String(relPath || '')).replace(/\\/g, '/');
-  return normalized
-    .split('/')
-    .filter((part) => part && part !== '.' && part !== '..' && !/^[a-zA-Z]:$/.test(part))
-    .join('/');
-}
-
-function thumbAbsPath(relPath) {
-  const parsed = path.parse(getSafeRelPath(relPath));
-  return path.join(THUMB_DIR, parsed.dir, parsed.name + '.jpg');
-}
-
-function previewAbsPath(relPath) {
-  const parsed = path.parse(getSafeRelPath(relPath));
-  return path.join(THUMB_DIR, parsed.dir, `${parsed.name}_preview_${PREV_W}.mp4`);
-}
-
-// ── Temp file helpers ──────────────────────────────────────────────────
-
-function tempRenderPath(dest) {
-  const parsed = path.parse(dest);
-  const ext = parsed.ext || '.tmp';
-  const tag = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  return path.join(TMP_DIR, `${parsed.name}-${tag}${ext}`);
-}
-
-async function publishRenderedFile(tmpPath, dest) {
-  const stat = await fs.promises.stat(tmpPath);
-  if (!stat.isFile() || stat.size <= 0) throw new Error('render produced an empty file');
-  await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-  await fs.promises.rename(tmpPath, dest);
-}
-
 async function hasRenderedOutput(filePath) {
   try {
     const stat = await fs.promises.stat(filePath);
@@ -79,36 +44,6 @@ async function hasRenderedOutput(filePath) {
   } catch {
     return false;
   }
-}
-
-async function renderToTempFile(dest, renderFn) {
-  await fs.promises.mkdir(TMP_DIR, { recursive: true });
-  const tmpPath = tempRenderPath(dest);
-  try {
-    await renderFn(tmpPath);
-    await publishRenderedFile(tmpPath, dest);
-  } finally {
-    fs.promises.unlink(tmpPath).catch(() => {});
-  }
-}
-
-async function cleanupStaleTempFiles(maxAgeMs = 60 * 60 * 1000) {
-  let entries;
-  try { entries = await fs.promises.readdir(TMP_DIR, { withFileTypes: true }); }
-  catch { return 0; }
-  const cutoff = Date.now() - maxAgeMs;
-  let removed = 0;
-  await Promise.all(entries.map(async (entry) => {
-    if (!entry.isFile()) return;
-    const full = path.join(TMP_DIR, entry.name);
-    try {
-      const stat = await fs.promises.stat(full);
-      if (stat.mtimeMs > cutoff) return;
-      await fs.promises.unlink(full);
-      removed++;
-    } catch {}
-  }));
-  return removed;
 }
 
 // ── ffmpeg runner ──────────────────────────────────────────────────────
@@ -298,7 +233,6 @@ function setRenderMode(mode, device) {
   invalidateEncoderProbe();
   hardwareFallbackWarned = false;
   hardwareDeviceFallbackWarned = false;
-  renderFailures.clear();
 }
 
 let hardwareFallbackWarned = false;
@@ -350,7 +284,7 @@ async function makeImageThumb(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
   const runFfmpegFn = options.runFfmpegFn || runFfmpeg;
   const decodeJpegXrFn = options.decodeJpegXrFn || decodeJpegXr;
-  const tmpDir = options.tmpDir || TMP_DIR;
+  const tmpDir = options.tmpDir || path.dirname(dest);
   const isJpegXr = path.extname(src).toLowerCase() === '.jxr';
 
   const render = (input) =>
@@ -391,9 +325,10 @@ async function makeImageThumb(src, dest, options = {}) {
 }
 
 async function probeJpegXr() {
-  const output = path.join(TMP_DIR, `probe-${randomUUID()}.jpg`);
+  const probe = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'stash-jxr-probe-'));
+  const output = path.join(probe, 'probe.jpg');
   try { return await makeImageThumb(JPEG_XR_TEST_IMAGE, output); }
-  finally { await fs.promises.unlink(output).catch(() => {}); }
+  finally { await fs.promises.rm(probe, { recursive: true, force: true }); }
 }
 
 // ── Video thumb + preview ──────────────────────────────────────────────
@@ -402,7 +337,7 @@ function runVideoThumbFfmpeg(src, dest, seekSeconds) {
   const args = ['-hide_banner', '-loglevel', 'error'];
   if (seekSeconds > 0) args.push('-ss', String(seekSeconds));
   args.push(
-    '-i', src,
+    '-protocol_whitelist', 'file', '-i', src,
     '-frames:v', '1',
     '-vf', THUMB_SCALE_FILTER,
     '-q:v', '4',
@@ -429,7 +364,7 @@ function buildPreviewArgs(src, dest, choice) {
   return [
     '-hide_banner', '-loglevel', 'error',
     ...choice.inputArgs,
-    '-i', src,
+    '-protocol_whitelist', 'file', '-i', src,
     '-t', '2',
     '-vf', choice.filter,
     ...choice.args,
@@ -466,189 +401,104 @@ async function makeVideoPreview(src, dest) {
   }
 }
 
-// ── Render-failure backoff ─────────────────────────────────────────────
+// ── Background cache work ───────────────────────────────────────────────
+const jobs = new BackgroundJobs(PREGENERATE_CONCURRENCY, RENDER_FAILURE_BACKOFF_MS);
+let cache;
 
-const renderFailures = new Map();
-
-function getBackoffFailure(file, now = Date.now()) {
-  const record = file && file.path ? renderFailures.get(file.path) : null;
-  if (!record) return null;
-  if (record.mtime !== file.mtime || (now - record.failedAt) >= RENDER_FAILURE_BACKOFF_MS) {
-    renderFailures.delete(file.path);
-    return null;
-  }
-  return record;
+function getCache() {
+  if (!cache) cache = new MediaCache(DATA_DIR);
+  return cache;
 }
 
-function rememberRenderFailure(file, err) {
-  if (!file || !file.path) return;
-  renderFailures.set(file.path, {
-    mtime: file.mtime,
-    failedAt: Date.now(),
-    message: err && err.message ? err.message : 'render failed',
-  });
+function entryFor(library, relative, category) {
+  const source = describeSource(library, relative);
+  return source && cacheEntry(source, category, { mode: renderMode, device: hardwareDevice });
 }
 
-function forgetRenderFailure(file) {
-  if (file && file.path) renderFailures.delete(file.path);
+async function maintainCache(root) {
+  const library = libraryIdentity(root);
+  const store = getCache();
+  store.prepare(library);
+  return store.survey({ cleanup: true, replacementFor: record => {
+    if (record.source.namespace !== library.namespace) return null;
+    return entryFor(library, record.source.relative, record.category);
+  } });
 }
 
-// ── Pregenerate ────────────────────────────────────────────────────────
-
-async function ensureThumb(relPath, src, isVideo) {
-  const dest = thumbAbsPath(relPath);
-  if (fs.existsSync(dest)) return;
-  await renderToTempFile(dest, (tmp) =>
-    isVideo ? makeVideoThumb(src, tmp) : makeImageThumb(src, tmp));
+function lookup(root, relative, category) {
+  const library = libraryIdentity(root);
+  getCache().prepare(library);
+  const entry = entryFor(library, relative, category);
+  return entry && getCache().open(entry);
 }
 
-async function ensurePreview(relPath, src) {
-  const dest = previewAbsPath(relPath);
-  if (fs.existsSync(dest)) return null;
-  let chosen = null;
-  await renderToTempFile(dest, async (tmp) => { chosen = await makeVideoPreview(src, tmp); });
-  return chosen;
-}
-
-async function buildPregenerateTodo(capturesMap, limit) {
-  const todo = [];
-  const now = Date.now();
-  for (const [, files] of Object.entries(capturesMap || {})) {
-    for (const file of files) {
-      const needThumb = !fs.existsSync(thumbAbsPath(file.path));
-      const needPreview = file.type === 'video' && !fs.existsSync(previewAbsPath(file.path));
-      if (!needThumb && !needPreview) {
-        forgetRenderFailure(file);
-        continue;
-      }
-      todo.push({ file, needThumb, needPreview, backoff: getBackoffFailure(file, now) });
-    }
-    await new Promise((r) => setImmediate(r));
-  }
-  todo.sort((a, b) => (b.file.mtime || 0) - (a.file.mtime || 0));
-  return Number.isFinite(limit) ? todo.slice(0, limit) : todo;
-}
-
-async function runPregeneratePass(capturesMap, sanitizeFn, limit) {
-  const removedTemps = await cleanupStaleTempFiles();
-  if (removedTemps) term.logInfo('render', `${term.badge('CLEAN', 'muted')} removed ${removedTemps} stale temp file(s)`);
-
-  const todo = await buildPregenerateTodo(capturesMap, limit);
-  if (todo.length === 0) return;
-
-  const total = todo.length;
-  term.writeLine(term.divider('render'));
-  term.logInfo('render', `queued ${total} newest-first file(s), concurrency ${PREGENERATE_CONCURRENCY}`);
-
-  let done = 0;
-  let failed = 0;
-  let skipped = 0;
-  let nextIndex = 0;
-
-  async function runOne(item, index) {
-    const { file, needThumb, needPreview, backoff } = item;
-    const tag = `${index + 1}/${total}`;
-    if (backoff) {
-      skipped++;
-      term.logWarn('render', `[${tag}] backoff ${term.shortPath(file.path)}: ${backoff.message}`);
-      return;
-    }
-    const src = sanitizeFn(file.path);
-    if (!src) {
-      skipped++;
-      term.logWarn('render', `[${tag}] skipped ${term.shortPath(file.path)}`);
-      return;
-    }
+async function renderEntry(store, library, root, entry, generation, currentRoot) {
+  const current = () => {
     try {
-      const isVideo = file.type === 'video';
-      const start = Date.now();
-      if (needThumb) await ensureThumb(file.path, src, isVideo);
-      let encTag = isVideo ? 'PREV' : 'IMG';
-      let encTone = 'muted';
-      if (needPreview) {
-        const chosen = await ensurePreview(file.path, src);
-        if (chosen) {
-          encTag = chosen.hardware ? 'HW' : 'SW';
-          encTone = chosen.hardware ? 'accent' : 'muted';
-        }
-      }
-      forgetRenderFailure(file);
-      done++;
-      const elapsed = ((Date.now() - start) / 1000).toFixed(1);
-      term.logInfo('render', `[${tag}] ${term.badge(encTag, encTone)} ${term.shortPath(file.path)} ${elapsed}s`);
-    } catch (err) {
-      failed++;
-      rememberRenderFailure(file, err);
-      term.logError('render', `[${tag}] failed ${term.shortPath(file.path)}: ${err.message}`);
-    }
-  }
-
-  async function worker() {
-    while (nextIndex < todo.length) {
-      const index = nextIndex++;
-      await runOne(todo[index], index);
-      await new Promise((r) => setImmediate(r));
-    }
-  }
-
-  const workerCount = Math.min(PREGENERATE_CONCURRENCY, todo.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
-
-  const suffix = [
-    `${done}/${total} processed`,
-    failed ? `${failed} failed` : '',
-    skipped ? `${skipped} skipped` : '',
-  ].filter(Boolean).join(', ');
-  term.logSuccess('render', `complete - ${suffix}`);
-}
-
-let pregenerateActive = false;
-let pregenerateQueued = null;
-
-function pregenerate(capturesMap, sanitizeFn, limit = Infinity) {
-  if (limit <= 0) return;
-  const request = { capturesMap, sanitizeFn, limit };
-  if (pregenerateActive) {
-    pregenerateQueued = request;
-    term.logInfo('render', `${term.badge('QUEUE', 'muted')} render pass already active; scheduled one follow-up pass`);
-    return;
-  }
-
-  pregenerateActive = true;
-  setImmediate(async () => {
-    let current = request;
+      if (!currentRoot() || libraryIdentity(root).namespace !== library.namespace) return false;
+      return entryFor(library, entry.source.relative, entry.category)?.key === entry.key;
+    } catch { return false; }
+  };
+  if (!current()) return false;
+  return store.publish(entry, generation, async (output, tmpDir) => {
+    const original = path.join(library.real, entry.source.relative);
+    const fd = fs.openSync(original, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     try {
-      while (current) {
-        pregenerateQueued = null;
-        await runPregeneratePass(current.capturesMap, current.sanitizeFn, current.limit);
-        current = pregenerateQueued;
+      // FFmpeg and the external decoder read this pinned inode across a rename.
+      const source = '/proc/' + process.pid + '/fd/' + fd;
+      const signature = sourceSignature(fs.fstatSync(fd, { bigint: true }));
+      if (fs.realpathSync.native(source) !== original || signature.join('/') !== entry.source.signature.join('/')) {
+        throw new Error('Capture changed before rendering');
       }
-    } finally {
-      pregenerateActive = false;
-    }
-  });
+      if (entry.category === 'preview') return (await makeVideoPreview(source, output)).encoder;
+      if (/\.(mp4|webm|mov)$/i.test(original)) {
+        await makeVideoThumb(source, output);
+        return 'FFmpeg';
+      }
+      if (path.extname(original).toLowerCase() === '.jxr') {
+        const input = path.join(tmpDir, 'input.jxr');
+        fs.symlinkSync(source, input);
+        try { return await makeImageThumb(input, output, { tmpDir }); }
+        finally { fs.unlinkSync(input); }
+      }
+      return await makeImageThumb(source, output, { tmpDir });
+    } finally { fs.closeSync(fd); }
+  }, current);
 }
 
-// ── Extras ─────────────────────────────────────────────────────────────
-
-// Delete cached previews so a mode switch is observable — otherwise the
-// library is already encoded and the new encoder is never exercised.
-async function clearVideoPreviews() {
-  let removed = 0;
-  async function walk(dir) {
-    let entries;
-    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
-    catch { return; }
-    for (const entry of entries) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else if (entry.isFile() && /_preview(?:_\d+)?\.mp4$/.test(entry.name)) {
-        try { await fs.promises.unlink(full); removed++; } catch {}
-      }
+async function pregenerate(capturesMap, root, { limit = Infinity, category, currentRoot = () => true,
+  generations = new Map(getCache().generations) } = {}) {
+  const store = getCache();
+  const library = libraryIdentity(root);
+  store.prepare(library);
+  const files = Object.values(capturesMap).flat().sort((a, b) => b.mtime - a.mtime);
+  // A bounded batch also limits queued closures when a large library is cold.
+  let pending = [];
+  let selected = 0;
+  for (let i = 0; i < files.length && selected < limit; i++) {
+    if (i % 64 === 0) await new Promise(resolve => setImmediate(resolve));
+    if (!currentRoot()) break;
+    const file = files[i];
+    const source = describeSource(library, file.path);
+    if (!source) continue;
+    let scheduled = false;
+    for (const kind of file.type === 'video' ? ['thumbnail', 'preview'] : ['thumbnail']) {
+      if (category && category !== kind) continue;
+      const entry = cacheEntry(source, kind, { mode: renderMode, device: hardwareDevice });
+      const generation = generations.get(kind);
+      const jobKey = entry.key + '/' + generation;
+      if (generation !== store.generation(kind) || store.clearing.has(kind) || store.has(entry) || jobs.inBackoff(jobKey)) continue;
+      scheduled = true;
+      pending.push(jobs.schedule(jobKey, () => renderEntry(store, library, root, entry, generation, currentRoot))
+        .catch(err => term.logError('render', kind + ' ' + term.shortPath(file.path) + ': ' + err.message)));
+    }
+    if (scheduled) selected++;
+    if (pending.length >= 2 * PREGENERATE_CONCURRENCY) {
+      await Promise.all(pending);
+      pending = [];
     }
   }
-  await walk(THUMB_DIR);
-  return removed;
+  await Promise.all(pending);
 }
 
 function getImageMeta(src) {
@@ -671,15 +521,15 @@ function getImageMeta(src) {
 }
 
 module.exports = {
-  thumbAbsPath,
-  previewAbsPath,
+  getCache,
+  maintainCache,
+  lookup,
   setRenderMode,
   getHardwareDevice,
   getRenderCapabilities,
   probeJpegXr,
   pregenerate,
-  pregenerateOnce: runPregeneratePass,
-  clearVideoPreviews,
+
   getImageMeta,
   _test: {
     findVaapiDevices,

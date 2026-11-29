@@ -187,6 +187,21 @@
       </div>
 
       <div class="settings-section">
+        <label for="cacheCategory">// GENERATED MEDIA CACHE</label>
+        <select id="cacheCategory">
+          <option value="thumbnail">Thumbnails</option>
+          <option value="preview">Video previews</option>
+          <option value="rendition">Compatible images</option>
+        </select>
+        <div class="settings-msg" id="cacheStats" aria-live="polite"></div>
+        <div class="modal-actions">
+          <button type="button" class="ghost" id="cacheClear">CLEAR</button>
+          <button type="button" id="cacheRebuild">REBUILD</button>
+        </div>
+        <div class="settings-msg" id="cacheMsg" aria-live="polite"></div>
+      </div>
+
+      <div class="settings-section">
         <label>// SECURITY</label>
         <div id="securityEnvNotice" class="settings-msg" style="display:none" aria-live="polite"></div>
 
@@ -238,6 +253,6 @@
   </nav>
 
   <script src="/common.js?v=nav-center-20260513"></script>
-  <script src="/app.js?v=nav-center-20260513"></script>
+  <script src="/app.js?v=media-cache-v2"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 # Stash v1.6.0 — Library Reliability Update
 
-- **Release status** — Phase 0 is complete within the approved verification scope. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 5 of 52 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 0 complete. Phase 1 is next and awaits authorization.
+- **Release status** — Phases 0 and 1 are complete within the approved local verification scope. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 10 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 1 implemented. Separate native Linux confirmation is assigned to CI after the next approved push. Phase 2 awaits authorization.
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -52,7 +52,7 @@ The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Lin
 | 6. Refresh | Uses shared source signatures and logical records. Establishes the complete-scan contract for Phase 1 and 2 cleanup and publishes inventory changes to the queue. |
 | 7. Metadata | Extract the bounded probe service early for Phases 3–5. Finish routes and the mobile lightbox once the logical records stabilize. |
 | 8. Dashboard | Consumes real scanner, migration, queue, decoder, metadata, cleanup, and cache statistics. |
-| 9–11. Hardening and release | Add regression tests incrementally. Measure the v1.5.0 baseline before significant optimization. Complete security review, Linux and Docker compatibility tests, browser checks, docs, and versioning before release approval. |
+| 9–11. Hardening and release | Complete Runtime and Dependency Modernization (9.4) before the final Phase 10 regression and performance runs. Add regression tests incrementally. Measure the v1.5.0 baseline before significant optimization. Complete security review, Linux and Docker compatibility tests, browser checks, docs, and versioning before release approval. |
 
 ## Phase 0 — Platform Consolidation and Codebase Cleanup
 
@@ -83,22 +83,30 @@ The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Lin
 
 ## Phase 1 — Media cache architecture
 
-- [ ] **1.1 Prevent generated media collisions.**
-  - [ ] Include the complete relative filename, including extension, and the source library namespace in every thumbnail, preview, and rendition identity. Keep output filenames portable for case-sensitive and case-insensitive filesystems.
-  - [ ] Verify same-stem PNG/JXR and PNG/MP4 thumbnails, different video extensions, and equivalent relative paths in different libraries produce distinct keys.
-- [ ] **1.2 Invalidate generated media from source and recipe changes.**
-  - [ ] Track library, source identity, relative path, size, actual filesystem modification time, schema version, and relevant rendering configuration and pipeline version. Use supported file identity and change-time signals to detect replacements.
-  - [ ] Verify file replacement and relevant recipe changes invalidate output. Verify capture-date overrides and unrelated settings leave valid output reusable.
-- [ ] **1.3 Deduplicate background work and publish atomically.**
-  - [ ] Give every category and source revision a unique job identity. Track pending and in-flight jobs, prevent duplicate workers, and define the supported state-directory ownership model.
-  - [ ] Validate temporary output, recheck source identity before publishing, and atomically expose completed output. Clean temporaries safely and recover interrupted work on restart.
-  - [ ] Preserve hardware/software fallback and use bounded per-job failure backoff. Verify duplicates, interrupted jobs, and stale-worker publication races.
-- [ ] **1.4 Reclaim generated files safely.**
-  - [ ] Classify orphan thumbnails, previews, and renditions, invalid or corrupt cache objects, and abandoned temporary files. Scope deletion to managed cache roots and exclude active work.
-  - [ ] Allow orphan cleanup only after a trustworthy, complete inventory with appropriate outage safeguards. Verify temporarily missing or partial storage cannot cause deletion.
-- [ ] **1.5 Expose cache statistics and controls.**
-  - [ ] Report total bytes, per-category counts and bytes for thumbnails, previews and compatible image renditions, temporary bytes, and confirmed orphan counts. Account for retained legacy data.
-  - [ ] Add authenticated clear and rebuild operations per category and explicit UI confirmation for destructive actions. Verify category isolation, races with workers, and original-file integrity. Phase 8 integrates these controls into Settings.
+- [x] **1.1 Prevent generated media collisions.**
+  - [x] Include the complete relative filename, including extension, and the source library namespace in every thumbnail, preview, and rendition identity. Keep output filenames portable for case-sensitive and case-insensitive filesystems.
+  - [x] Verify same-stem PNG/JXR and PNG/MP4 thumbnails, different video extensions, and equivalent relative paths in different libraries produce distinct keys.
+- [x] **1.2 Invalidate generated media from source and recipe changes.**
+  - [x] Track library, source identity, relative path, size, actual filesystem modification time, schema version, and relevant rendering configuration and pipeline version. Use supported file identity and change-time signals to detect replacements.
+  - [x] Verify file replacement and relevant recipe changes invalidate output. Verify capture-date overrides and unrelated settings leave valid output reusable.
+- [x] **1.3 Deduplicate background work and publish atomically.**
+  - [x] Give every category and source revision a unique job identity. Track pending and in-flight jobs, prevent duplicate workers, and define the supported state-directory ownership model.
+  - [x] Validate temporary output, recheck source identity before publishing, and atomically expose completed output. Clean temporaries safely and recover interrupted work on restart.
+  - [x] Preserve hardware/software fallback and use bounded per-job failure backoff. Verify duplicates, interrupted jobs, and stale-worker publication races.
+- [x] **1.4 Reclaim generated files safely.**
+  - [x] Classify orphan thumbnails, previews, and renditions, invalid or corrupt cache objects, and abandoned temporary files. Scope deletion to managed cache roots and exclude active work.
+  - [x] Allow orphan cleanup only after a trustworthy, complete inventory with appropriate outage safeguards. Verify temporarily missing or partial storage cannot cause deletion.
+- [x] **1.5 Expose cache statistics and controls.**
+  - [x] Report total bytes, per-category counts and bytes for thumbnails, previews and compatible image renditions, temporary bytes, and confirmed orphan counts. Account for retained legacy data.
+  - [x] Add authenticated clear and rebuild operations per category and explicit UI confirmation for destructive actions. Verify category isolation, races with workers, and original-file integrity. Phase 8 integrates these controls into Settings.
+
+Linux Node 22 passed both fixtures in `node --test test/cache-identity.test.js`, including hard links with distinct names, a same-size same-mtime replacement, and render-setting isolation. The Linux real-media smoke published and looked up thumbnail and preview records, including the JPEG XR fallback. The Linux Node 22 suite passed 25/25 at this stage.
+
+Linux Node 24 passed all six tests in `node --test test/media-cache.test.js` on a disposable Docker volume. Fixtures covered category fencing, source replacement, same-size corruption, retained legacy bytes, active and abandoned temporaries, a killed writer, and missing, partial, ambiguous and positively verified inventories. Live orphan decisions await the Phase 6 inventory contract.
+
+A headless Edge Settings check with fixture API responses verified category statistics, canceling a clear, confirming a rebuild, the CSRF header and completion feedback. The authenticated HTTP integration test passed on Linux Node 24 with real H.264 and JPEG output. It covered CSRF and confirmation, category-specific clear/rebuild, conditional and byte-range delivery, library switches, replacement and source removal.
+
+`npm run verify` passed all 32 tests on Linux amd64 with Node 22 and 24 and emulated Linux ARM64 with Node 24. The amd64 Docker smoke exercised the real JPEG XR fallback and software H.264, read-only originals, two non-root identities and persistence over restart. The maintainer chose the existing native Linux CI jobs for separate host coverage after the next approved push. Physical GPU checks remain in Phase 10.
 
 ## Phase 2 — Automatic cache migration
 
@@ -230,6 +238,12 @@ The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Lin
   - [ ] Use argument-array subprocess calls, bounded time, output and concurrency, local input restrictions, and sensible decode size limits. Verify malformed input and path edge cases with fixtures.
   - [ ] Preserve non-root Docker execution and the read-only capture mount. Exercise permissions, cache symlinks and custom UID/GID in CI.
 
+- [ ] **9.4 Runtime and Dependency Modernization.**
+  - [ ] Inventory the supported Node.js versions, Docker base, npm dependencies and lockfile, FFmpeg/FFprobe, JPEG XR decoder, Linux runtime utilities and CI actions. Record current versions or pins, upstream maintenance status, advisories and compatibility constraints.
+  - [ ] Select and document upgrades or retained pins with a reason for each. Review breaking API and codec changes, native Linux installation, Docker image size and amd64/arm64 package availability. Preserve the Node 22 and 24 test contract unless a separate support change is approved.
+  - [ ] Apply selected upgrades in reviewable batches. Verify clean locked installs, audit results and image builds. Run the authentication, sharing, migration, cache, JPEG XR and software-rendering regressions. Record hardware-specific checks separately.
+  - [ ] Record the tested versions, deferred updates and rollback steps before Phase 10 records its final compatibility and performance results.
+
 ## Phase 10 — Testing and regression verification
 
 - [ ] **10.1 Extend the automated suite.**
@@ -271,7 +285,7 @@ The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Lin
 - **Host relocation.** Shares may store v1.5.0 absolute paths and an old canonical root. A capture-path change alone leaves those rows pointing at the old host. Validate relocation by root and relative path, preserve token and expiry, and leave ambiguous records recoverable. Preserve caches until Phase 2 can verify provenance.
 - **Timestamp semantics.** Capture products and exporters can use different clocks for similar filenames. Confirm UTC, local, and export-time cases against real samples with known timezone and capture time before assigning a rule.
 - **Legacy provenance.** v1.5.0 offers no source namespace or per-entry recipe. Reuse rate will depend on the available source evidence. Measure it with representative archives.
-- **Mount health and ownership.** A missing mount can expose a readable empty directory. Agree on conservative retention for that case and verify behavior on actual network or bind mounts. Define what happens when two server processes target one state directory.
+- **Mount health and ownership.** A missing mount can expose a readable empty directory. Agree on conservative retention for that case and verify behavior on actual network or bind mounts. Phase 1 enforces one server per local state directory with a kernel lock. Phase 6 still needs trustworthy mount-health evidence for orphan decisions.
 - **Platform verification.** Linux Node 22 and 24 regression tests passed natively on Mint and in containers. The checked-in workflow defines native GitHub runners for release CI. Physical GPU encoding, HDR fixtures, and library performance measurements remain later-phase work.
 
 ## Release readiness checklist

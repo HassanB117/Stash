@@ -4,7 +4,7 @@ This audit describes v1.5.0 at `82922a8` and proposes the v1.6.0 design. [ROADMA
 
 The hosting policy applies to the server process. Windows and macOS desktop browsers and mobile browsers still access Stash. Docker Desktop may run the same Linux container, with test and support coverage only where documented. Game captures from Windows, Xbox, PlayStation, Nintendo Switch and other platforms retain the same media, filename and metadata handling regardless of the server host.
 
-## Current system
+## Historical v1.5.0 system
 
 | File or area | Responsibility |
 | --- | --- |
@@ -136,6 +136,16 @@ Give thumbnails and full-size compatible images independent cache policies. Let 
 - Share one bounded FFprobe service across file detail, date enrichment, and migration checks where practical. Narrow subprocess fields and enforce latency, output and concurrency limits. Normalize valid values into typed API fields and preserve the current formatted fields while the UI migrates. Distinguish measured average and nominal frame rate, stream and container bitrate, and unknown source characteristics. Extract trusted EXIF, QuickTime or other format-specific capture metadata where the tool exposes it. For JXR, use source-level codec information when available. Coalesce by physical signature and allow negative results to expire so installing tools or correcting files can recover.
 - Preserve the current app's tab, game, scroll anchor, and active lightbox/player. Reconcile gallery pages by stable identity and snapshot revision. Use lightbox metadata requests keyed by selected original and source revision, including stale-response guards. Add incremental game rendering after measuring. Design a mobile technical-details disclosure and a task dashboard based on the current Settings modal, with polling limited to when it is visible.
 
+## Implemented Phase 1 cache
+
+`lib/cache-identity.js` hashes the configured and canonical library paths, root device and inode, full canonical relative filename, source device and inode, size and nanosecond mtime/ctime, category, schema and render recipe. A remount with different identifiers safely produces new keys. Filesystems that report identical identifiers and timestamps for different same-size bytes cannot distinguish that replacement through stats alone. Files from a retired library retain their namespace.
+
+`lib/background-jobs.js` coalesces pending and running jobs and bounds workers and failure retention. The preview recipe includes the active render policy and the device when hardware is selected. Each receipt records the actual decoder or encoder, including software fallback. `thumbs.js` pins the source file descriptor for the subprocess, checks the source again after rendering and compares the category generation before publication.
+
+`lib/media-cache.js` owns `media-cache-v2/{thumbnail,preview,rendition}/<key>/`. A single directory rename publishes the output and JSON receipt together. `lib/cache-files.js` verifies streams with FFprobe and records artifact size, stat identity and SHA-256. A changed artifact can be requalified by its digest during maintenance. Reads pin the published file descriptor and support HTTP byte ranges. Private responses revalidate against an ETag that includes the source/recipe key and artifact digest. A kernel flock on the state directory fences other Stash servers and is released on process exit, including SIGKILL. State must support local Linux flock and same-filesystem atomic rename. Cache traversal uses pinned directories, checks Linux mount IDs, and excludes redirected directories. Operators should keep the state directory private to the Stash runtime account.
+
+Periodic maintenance reclaims abandoned stages and invalid objects. It retires a superseded revision when the current source has a published replacement. Confirmed orphan classification accepts a current, healthy, mount-verified complete inventory for the same namespace and rechecks source absence. Phase 6 will supply that proof. Current scans have no orphan-deletion authority. The v1.5.0 tree contributes read-only size statistics until Phase 2. Settings cache controls operate across namespaces within the selected category. Clearing fences pending and running work, and rebuilding queues replacements for the configured library. Status reads serve the last measured snapshot.
+
 ## Expected file changes
 
 | Likely existing files | Planned responsibility |
@@ -153,6 +163,6 @@ Proposed `lib/` boundaries are `media-cache.js` for lookup, publication and inve
 
 ## Phase 0 verification and later release gates
 
-Phase 0 passed native Linux tests on Node 22 and 24 and Docker checks on amd64 and emulated arm64. The maintainer accepted the tested scope and deferred physical GPU encodes to Phase 10. When Phase 1 is authorized, start with cache-key fixtures for extension collisions, cross-library paths, size/mtime identity changes, and recipe isolation. Test publication and interruption on native Linux and Docker-mounted state. Drive cleanup tests with explicit scan health outcomes while Phase 6 develops mount-aware reconciliation. Add synthetic tests to `node --test` and record their evidence in the roadmap.
+Phase 0 passed native Linux tests on Node 22 and 24 and Docker checks on amd64 and emulated arm64. The maintainer accepted the tested scope and deferred physical GPU encodes to Phase 10. Phase 1 added cache identity, publication, interruption, HTTP and scan-health fixtures to the standard suite. Docker results are recorded in the roadmap. The maintainer selected the existing native Linux CI jobs for the separate host checks after the next approved push.
 
 Before later release gates, obtain representative permission-cleared SDR and HDR JPEG XR captures or reproducibly synthesize them, sample exporter/timezone evidence, and run native Linux and Docker jobs with real media. Benchmark v1.5.0 and proposed changes on equivalent 100, 1,000, 5,000 and 10,000 capture datasets. Report cold and warm runs, initial and incremental scans, Recent API latency, gallery load, process memory, worker throughput, legacy reuse and bytes, plus any environmental limitations. Record hardware tests separately from automated software smoke tests. [ROADMAP.md](ROADMAP.md#preparation-checklist-and-baseline) records the Windows and Linux v1.5.0 baselines and Phase 0 verification results.

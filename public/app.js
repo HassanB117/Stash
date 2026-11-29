@@ -485,8 +485,8 @@
   // ── Shared tile renderer ──────────────────────────────────────────────
   function renderTileHTML(item, i) {
     var fileUrl    = '/files/'   + encodeURIComponent(item.path);
-    var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path);
-    var previewUrl = '/preview/' + encodeURIComponent(item.path);
+    var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=2';
+    var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=2';
     var date       = formatDate(item.mtime);
     var starred    = favorites.has(item.path);
     var gameLabel   = ((gameMeta[item.game] && gameMeta[item.game].displayName) || parsePlatform(item.game).displayName).toUpperCase();
@@ -646,7 +646,7 @@
 
       // Use actual thumbnail if available
       var artItem = items.find(function (i) { return i.type === 'image'; }) || items[0];
-      var thumbUrl = artItem ? '/thumb/' + encodeURIComponent(artItem.path) : null;
+      var thumbUrl = artItem ? '/thumb/' + encodeURIComponent(artItem.path) + '?v=2' : null;
 
       var artHtml;
       if (thumbUrl) {
@@ -921,7 +921,57 @@
     }
   }
 
+  function cacheSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB';
+    return (bytes / 1048576).toFixed(1) + ' MiB';
+  }
+
+  async function loadCacheStats() {
+    const target = $('cacheStats');
+    try {
+      const response = await fetch('/api/cache');
+      if (!response.ok) throw new Error();
+      const stats = await response.json();
+      if (stats.pending) { target.textContent = 'Waiting for the first cache measurement'; return; }
+      const group = stats.categories[$('cacheCategory').value];
+      const orphans = stats.orphanCount === null ? 'Orphans awaiting verified inventory' :
+        stats.orphanCount + ' confirmed orphans';
+      target.textContent = group.count + (group.count === 1 ? ' file (' : ' files (') + cacheSize(group.bytes) + ') · Total ' +
+        cacheSize(stats.totalBytes) + ' · Temporary ' + cacheSize(stats.temporaryBytes) +
+        ' · Legacy ' + cacheSize(stats.legacyBytes) + ' · ' + orphans;
+    } catch { target.textContent = 'Cache statistics unavailable'; }
+  }
+
+  $('cacheCategory').addEventListener('change', loadCacheStats);
+  async function manageCache(action) {
+    const select = $('cacheCategory');
+    const category = select.value;
+    const label = select.selectedOptions[0].textContent.toLowerCase();
+    const question = action === 'clear' ? 'Clear all cached ' + label + '?' :
+      'Clear all cached ' + label + ' and queue available replacements?';
+    if (!window.confirm(question)) return;
+    const msg = $('cacheMsg');
+    $('cacheClear').disabled = $('cacheRebuild').disabled = true;
+    try {
+      const response = await fetch('/api/cache/' + category + '/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Cache operation failed');
+      msg.textContent = result.removed + (result.removed === 1 ? ' entry cleared.' : ' entries cleared.');
+      if (result.scheduled) msg.textContent += ' Rebuild queued.';
+      else if (action === 'rebuild') msg.textContent += ' This version has no compatible image renderer.';
+      await loadCacheStats();
+    } catch (err) { msg.textContent = err.message || 'Cache operation failed'; }
+    finally { $('cacheClear').disabled = $('cacheRebuild').disabled = false; }
+  }
+
+  $('cacheClear').addEventListener('click', () => manageCache('clear'));
+  $('cacheRebuild').addEventListener('click', () => manageCache('rebuild'));
   $('settingsBtn').addEventListener('click', function () {
+    $('cacheMsg').textContent = '';
+    loadCacheStats();
     $('folderMsg').textContent = '';
     $('passMsg').textContent = '';
     $('renderMsg').textContent = '';

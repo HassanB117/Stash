@@ -30,6 +30,11 @@ docker run --rm --entrypoint /bin/sh "$image" -ec '
 '
 captures=$(docker volume create)
 state=$(docker volume create)
+# The two lexical paths can expose the same backing directory.
+docker run --rm --entrypoint node -v "$captures:/captures:ro" -v "$captures:/alias:ro" "$image" -e '
+  const { libraryIdentity, requireSeparateStorage } = require("./lib/cache-identity");
+  require("node:assert/strict").throws(() => requireSeparateStorage(libraryIdentity("/captures"), "/alias"), /separate/);
+'
 docker run --rm --entrypoint /bin/sh -v "$captures:/captures" -v "$state:/app/data" "$image" -ec '
   mkdir -p /captures/Game
   ffmpeg -v error -f lavfi -i testsrc=size=320x240:rate=25 -t 1 -c:v libx264 -pix_fmt yuv420p /captures/Game/clip.mp4
@@ -51,8 +56,11 @@ verify_runtime() {
   ready=false
   for attempt in $(seq 1 40); do
     if [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] &&
-      docker exec --user "$uid:$gid" "$container" test -s /app/data/thumbs/Game/image.jpg &&
-      docker exec --user "$uid:$gid" "$container" test -s /app/data/thumbs/Game/clip_preview_480.mp4; then
+      docker exec --user "$uid:$gid" "$container" sh -ec '
+        set -- /app/data/media-cache-v2/thumbnail/[0-9a-f]*/output.jpg
+        test "$#" = 2 && test -s "$1" && test -s "$2" &&
+        test -s /app/data/media-cache-v2/preview/[0-9a-f]*/output.mp4
+      '; then
       ready=true
       break
     fi
@@ -92,7 +100,7 @@ verify_runtime 1000 1000
 docker logs "$container" 2>&1 | grep -q 'hardware mode selected but no hardware encoder available - using software'
 docker exec --user 1000:1000 "$container" sh -ec '
   sha256sum /app/data/config.json /app/data/favorites.json /app/data/shares.json /app/data/session.secret \
-    /app/data/thumbs/Game/image.jpg /app/data/thumbs/Game/clip_preview_480.mp4 > /app/data/persisted.sha256
+    /app/data/media-cache-v2/thumbnail/*/output.jpg /app/data/media-cache-v2/preview/*/output.mp4 > /app/data/persisted.sha256
 '
 docker rm -f "$container" >/dev/null
 container=''

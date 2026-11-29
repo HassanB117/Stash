@@ -53,7 +53,7 @@ enter <code>/captures</code> as the capture path in setup.
 
 ### Native Linux
 
-Install Node.js 22 or newer and put **ffmpeg** and **ffprobe** on the service's
+Install Node.js 22 or newer and util-linux (`/usr/bin/flock`). Put **ffmpeg** and **ffprobe** on the service's
 `PATH`. Install your distribution's FFmpeg package, such as `sudo apt install
 ffmpeg` on Debian or Ubuntu. Then run:
 
@@ -157,6 +157,26 @@ when supported by the installed Linux driver and FFmpeg build. Stash offers
 encoders only after testing them. A saved encoder unavailable on the new host
 falls back to automatic selection and then software.
 
+### Generated media cache
+
+Stash stores new thumbnails and video previews under `STASH_DATA_DIR/media-cache-v2`.
+Use a private, local Linux filesystem or a local Docker volume for state. One Stash
+process owns each state directory. The kernel releases its lock when the process
+exits. If startup reports another owner, stop the other instance or give it its
+own state volume. Keep capture storage and state on separate directory trees.
+
+Settings shows cache usage by category, including each entry's metadata, plus
+temporary and retained legacy bytes. **Clear** removes generated entries in the
+selected category across libraries. **Rebuild** clears that category and queues
+available replacements for the configured library. Both actions ask for
+confirmation. With background rendering enabled, later passes can refill a
+cleared category. Compatible image renditions are reserved for Phase 3.
+
+Stash keeps the v1.5.0 `thumbs/` tree for migration. The first v2 render can
+therefore require additional space. A missing library leaves its generated
+entries in place. Orphan counts will become available when the scanner can
+verify the mount and report a complete inventory.
+
 ### JPEG XR thumbnails
 
 Stash tries FFmpeg first, then `JxrDecApp`. The Docker image bundles a pinned,
@@ -209,7 +229,7 @@ State directories are created with private permissions.
 | **PREGENERATE_THUMBS** | true | Background thumbnail and preview generation |
 | **PREGENERATE_THUMBS_LIMIT** | unlimited | Files per pregeneration pass |
 | **PREGENERATE_CONCURRENCY** | 3 | Workers, clamped to 1-8 |
-| **RENDER_FAILURE_BACKOFF_MS** | 1800000 | Retry delay for failed render |
+| **RENDER_FAILURE_BACKOFF_MS** | 1800000 | Retry delay per failed cache revision, capped at 24 hours |
 | **VAAPI_DEVICE** | Auto-detect | Override the Linux VAAPI render node |
 | **VIDEO_GID** / **RENDER_GID** | Detected | Additional device-group IDs for Docker's runtime user |
 | **NO_COLOR** | unset | Disable colored terminal logs |
