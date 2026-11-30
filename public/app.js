@@ -10,15 +10,15 @@
   let recentItems = [];
   let recentTotal = 0;
   let physicalTotal = 0;
-  let recentRevision;
-  let galleryRevision;
+  let libraryHealth = 'healthy';
+  let recentWindow = 0;
   let captureTimezone = '';
   let dateEditor;
   let renderedRecentCount = 0;
   let recentLoading = false;
-  let recentSettled = Promise.resolve();
   let lightboxQueue = [];
   let lightboxIndex = -1;
+  let lightboxOrigin;
   let platformFilter = 'All';
   let gameMeta = {};
   let capturesVersion = '';
@@ -31,15 +31,16 @@
       var badge = entry.target;
       durObserver.unobserve(badge);
       var p = badge.dataset.durPath;
-      if (!p) return;
-      if (metaCache[p] !== undefined) {
-        var mc = metaCache[p];
+      const key = badge.dataset.durRevision;
+      if (!p || !key) return;
+      if (metaCache[key] !== undefined) {
+        var mc = metaCache[key];
         if (mc && mc.duration) setDurationBadge(badge, mc.duration);
         return;
       }
       fetch('/api/file-meta?path=' + encodeURIComponent(p))
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (m) { metaCache[p] = m; if (m && m.duration) setDurationBadge(badge, m.duration); })
+        .then(function (m) { metaCache[key] = m; if (m && m.duration) setDurationBadge(badge, m.duration); })
         .catch(function () {});
     });
   }, { rootMargin: '200px' });
@@ -133,7 +134,7 @@
     currentDrillGame = null;
   }
 
-  function showDrilldown(game) {
+  function showDrilldown(game, focus = true) {
     currentDrillGame = game;
     gamesLibrary.hidden = true;
     gameDrilldown.hidden = false;
@@ -142,7 +143,7 @@
     var items = allCaptures[game] || [];
     $('drilldownCount').textContent = items.length + ' CAPTURES';
     renderDrilldownGrid(game, items);
-    $('backToGames').focus({ preventScroll: true });
+    if (focus) $('backToGames').focus({ preventScroll: true });
   }
 
   $('backToGames').addEventListener('click', showLibrary);
@@ -207,81 +208,50 @@
     groupFavorites = Object.assign(Object.create(null), data.groups);
   }
 
-  async function loadCaptures(force) {
-    const res = await fetch(withRefreshParam('/api/captures?view=gallery', force));
-    if (res.status === 401) { window.location.href = '/login'; return; }
-    if (!res.ok) return;
-    allCaptures = await res.json();
-    galleryRevision = res.headers.get('X-Capture-Revision');
-    gameMeta = {};
-    Object.keys(allCaptures).forEach(function (key) { gameMeta[key] = parsePlatform(key); });
-    updateCounts();
-    renderPlatformPills();
-    renderGamesGrid(Object.keys(allCaptures).sort());
+  function updateLibraryHealth(status, stale = false) {
+    libraryHealth = status;
+    const warning = $('libraryWarning');
+    const message = {
+      partial: stale ? 'Parts of the capture library are unavailable. Showing the last available results.' :
+        'Parts of the capture library could not be read.',
+      unavailable: stale ? 'Capture storage is unavailable. Showing the last available results.' :
+        'Capture storage is unavailable. Check the library path or mount.',
+      connection: 'Connection to Stash was interrupted. Showing the last available results.',
+    }[status] || '';
+    if (warning.textContent !== message) warning.textContent = message;
+    warning.hidden = !message;
+    updateRefreshButton();
   }
 
-  async function fetchRecentPage(offset, force) {
-    try {
-      const query = new URLSearchParams({ view: 'gallery', offset, limit: RECENT_PAGE_SIZE });
-      if (offset && recentRevision) query.set('revision', recentRevision);
-      const res = await fetch(withRefreshParam('/api/captures/recent?' + query, force));
-      if (res.status === 409 && offset) return { restart: true };
-      if (res.status === 401) { window.location.href = '/login'; return null; }
-      if (!res.ok) return null;
-      return await res.json();
-    } catch { return null; }
-  }
-
-  async function loadRecent(reset, force) {
-    if (recentLoading) {
-      if (reset) {
-        await recentSettled;
-        return loadRecent(true, force);
-      }
-      return;
-    }
+  async function loadRecentNextPage() {
+    if (recentLoading || recentItems.length >= recentTotal) return;
+    const offset = recentItems.length;
+    const revision = capturesVersion;
+    recentWindow = offset + RECENT_PAGE_SIZE;
     recentLoading = true;
-    let finish;
-    recentSettled = new Promise(resolve => { finish = resolve; });
     updateRefreshButton();
     updateRecentMoreButton();
     try {
-      // Fetch before mutating so a failed reset doesn't wipe state out from
-      // under the DOM. On success we mutate `recentItems` in place so existing
-      // tile click handlers (which close over the array) keep seeing it.
-      const offset = reset ? 0 : recentItems.length;
-      let page = await fetchRecentPage(offset, force);
-      if (!page) return;
-      if (!reset && (page.restart || page.revision !== recentRevision)) {
-        page = await fetchRecentPage(0, false);
-        if (!page) return;
-        reset = true;
-      }
-      recentRevision = page.revision;
-      if (reset) {
-        recentItems.length = 0;
-        renderedRecentCount = 0;
-      }
+      const query = new URLSearchParams({ view: 'gallery', offset, limit: RECENT_PAGE_SIZE, revision });
+      const response = await fetch('/api/captures/recent?' + query);
+      if (response.status === 401) { window.location.href = '/login'; return; }
+      if (response.status === 409) { await refreshLibrary(false); return; }
+      if (!response.ok) throw new Error('Could not load captures');
+      const page = await response.json();
+      if (revision !== capturesVersion || offset !== recentItems.length) return;
+      if (page.revision !== revision) { await refreshLibrary(false); return; }
+      const seen = new Set(recentItems.map(item => item.path));
+      recentItems.push(...page.items.filter(item => !seen.has(item.path)));
       recentTotal = page.total;
       physicalTotal = page.physicalTotal ?? page.total;
-      for (let i = 0; i < page.items.length; i++) recentItems.push(page.items[i]);
-      renderRecentGrid({ append: !reset });
+      renderRecentGrid({ append: true });
       updateCounts();
-    } finally {
+    } catch { updateLibraryHealth('connection'); }
+    finally {
       recentLoading = false;
-      finish();
       updateRecentMoreButton();
       updateRefreshButton();
     }
-  }
-
-  function loadRecentNextPage() {
-    if (recentItems.length >= recentTotal) return;
-    loadRecent(false, false);
-  }
-
-  function versionKey(v) {
-    return v.revision || [v.total, v.games, v.maxMtime, v.grouping, v.pairRevision].join(':');
   }
 
   function updateCounts() {
@@ -312,38 +282,92 @@
 
   function syncActivePanelsAfterReload() {
     if (panelStarred.classList.contains('active')) renderStarredGrid();
-    if (!currentDrillGame) return;
-    if (!allCaptures[currentDrillGame] || allCaptures[currentDrillGame].length === 0) {
-      showLibrary();
-      return;
+    if (currentDrillGame && allCaptures[currentDrillGame]?.length) showDrilldown(currentDrillGame, false);
+    else if (currentDrillGame && libraryHealth === 'healthy') showLibrary();
+  }
+
+  function visibleLibrary() {
+    if (panelRecent.classList.contains('active')) return grid;
+    if (panelStarred.classList.contains('active')) return $('starredGrid');
+    return currentDrillGame ? drilldownGrid : $('gamesGrid');
+  }
+
+  function libraryScroller(container) {
+    for (let element = container; element && element !== document.body; element = element.parentElement) {
+      if (element.scrollHeight > element.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)) return element;
     }
-    showDrilldown(currentDrillGame);
+    return document.scrollingElement;
+  }
+
+  function savedLibraryPosition(container) {
+    const tiles = [...container.querySelectorAll('[data-library-key]')];
+    const scroller = libraryScroller(container);
+    const top = Math.max(0, document.querySelector('header').getBoundingClientRect().bottom, scroller.getBoundingClientRect().top);
+    const anchor = tiles.find(tile => tile.getBoundingClientRect().bottom > top);
+    const focus = document.activeElement?.closest('[data-library-key]');
+    const opener = lightbox._returnFocus?.closest('[data-library-key]');
+    return { key: anchor?.dataset.libraryKey, top: anchor?.getBoundingClientRect().top,
+      focus: focus && container.contains(focus) ? focus.dataset.libraryKey : null,
+      focusedStar: document.activeElement?.classList.contains('tile-star'),
+      opener: opener && container.contains(opener) ? opener.dataset.libraryKey : null };
+  }
+
+  function restoreLibraryPosition(position) {
+    const container = visibleLibrary();
+    const tiles = [...container.querySelectorAll('[data-library-key]')];
+    const find = key => key && tiles.find(tile => tile.dataset.libraryKey === key);
+    const anchor = find(position.key);
+    if (anchor) libraryScroller(container).scrollBy({ top: anchor.getBoundingClientRect().top - position.top, behavior: 'instant' });
+    const focused = find(position.focus);
+    if (focused) (position.focusedStar ? focused.querySelector('.tile-star') || focused : focused).focus({ preventScroll: true });
+    if (position.opener) lightbox._returnFocus = find(position.opener) || tiles[0];
   }
 
   function updateRefreshButton() {
-    if (!refreshBtn) return;
-    var busy = !!refreshInFlight || recentLoading;
-    refreshBtn.disabled = busy;
-    refreshBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
-    var label = refreshBtn.querySelector('.btn-label');
-    if (label) label.textContent = busy ? 'SYNCING...' : 'REFRESH';
-    if (syncStatus) syncStatus.textContent = busy ? 'SYNCING' : 'LIVE';
+    const busy = !!refreshInFlight || recentLoading;
+    if (refreshBtn) {
+      refreshBtn.disabled = busy;
+      refreshBtn.setAttribute('aria-busy', String(busy));
+      const label = refreshBtn.querySelector('.btn-label');
+      if (label) label.textContent = busy ? 'SYNCING...' : 'REFRESH';
+    }
+    const label = busy ? 'SYNCING' : libraryHealth === 'healthy' ? 'LIVE' : libraryHealth === 'partial' ? 'PARTIAL' : 'OFFLINE';
+    if (syncStatus && syncStatus.textContent !== label) syncStatus.textContent = label;
   }
 
   async function refreshLibrary(force) {
     if (refreshInFlight) return refreshInFlight;
     refreshInFlight = (async function () {
-      updateRefreshButton();
-      await Promise.all([loadCaptures(force), loadRecent(true, force)]);
-      if (galleryRevision && recentRevision && galleryRevision !== recentRevision) {
-        await Promise.all([loadCaptures(false), loadRecent(true, false)]);
-      }
-      capturesVersion = galleryRevision === recentRevision ? galleryRevision : '';
-      syncActivePanelsAfterReload();
+      try {
+        const res = await fetch(withRefreshParam('/api/captures?view=gallery', force));
+        if (res.status === 401) { window.location.href = '/login'; return; }
+        if (!res.ok) throw new Error('Could not sync library');
+        const games = await res.json();
+        const position = savedLibraryPosition(visibleLibrary());
+        updateLibraryHealth(res.headers.get('X-Library-Health') || 'healthy', res.headers.get('X-Library-Stale') === 'true');
+        const revision = res.headers.get('X-Capture-Revision');
+        if (!force && revision === capturesVersion && recentItems.length >= Math.min(recentWindow, recentTotal)) return;
+        allCaptures = games;
+        capturesVersion = revision;
+        gameMeta = Object.fromEntries(Object.keys(games).map(game => [game, parsePlatform(game)]));
+        const items = Object.entries(games).flatMap(([game, files]) => files.map(file => ({ ...file, game }))).sort(compareCaptureDates);
+        recentTotal = items.length;
+        physicalTotal = items.reduce((count, item) => count + (item.variants ? 2 : 1), 0);
+        recentItems = items.slice(0, Math.max(RECENT_PAGE_SIZE, recentWindow, recentItems.length));
+        renderedRecentCount = 0;
+        renderRecentGrid();
+        updateCounts();
+        renderPlatformPills();
+        renderFilteredGames();
+        syncActivePanelsAfterReload();
+        syncLightboxQueue();
+        restoreLibraryPosition(position);
+      } catch { updateLibraryHealth('connection'); }
     })().finally(function () {
       refreshInFlight = null;
       updateRefreshButton();
     });
+    updateRefreshButton();
     return refreshInFlight;
   }
 
@@ -420,7 +444,7 @@
       btn.addEventListener('click', function () {
         platformFilter = btn.dataset.platform;
         renderPlatformPills();
-        renderGamesGrid(Object.keys(allCaptures).sort());
+        renderFilteredGames();
       });
     });
   }
@@ -477,7 +501,7 @@
   }
 
   // ── Starred grid ──────────────────────────────────────────────────────
-  function renderStarredGrid() {
+  function starredItems() {
     var items = [];
     var games = Object.keys(allCaptures).sort();
     games.forEach(function (g) {
@@ -485,7 +509,11 @@
         if (isStarred(f)) items.push(Object.assign({}, f, { game: g }));
       });
     });
-    items.sort(compareCaptureDates);
+    return items.sort(compareCaptureDates);
+  }
+
+  function renderStarredGrid() {
+    const items = starredItems();
     var sg = $('starredGrid');
     if (items.length === 0) {
       sg.innerHTML = renderEmptyState('NO STARRED CAPTURES', 'Star captures from the grid or viewer to build a quick highlight shelf.');
@@ -511,8 +539,8 @@
   // ── Shared tile renderer ──────────────────────────────────────────────
   function renderTileHTML(item, i) {
     var fileUrl    = '/files/'   + encodeURIComponent(item.path);
-    var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=2';
-    var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=2';
+    var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=' + item.sourceRevision;
+    var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=' + item.sourceRevision;
     var date       = formatDate(item.capturedAt ?? item.mtime);
     var starred    = isStarred(item);
     var gameLabel   = ((gameMeta[item.game] && gameMeta[item.game].displayName) || parsePlatform(item.game).displayName).toUpperCase();
@@ -523,11 +551,11 @@
     var ariaLabel   = escapeHtml('Open ' + item.name + ' from ' + gameLabel);
     var jpegXr     = /\.jxr$/i.test(item.path);
     var media      = item.type === 'video'
-      ? '<video poster="' + thumbUrl + '" muted loop preload="none" playsinline data-src="' + previewUrl + '" data-file="' + fileUrl + '"></video><div class="badge" data-dur-badge data-dur-path="' + safePath + '"><span class="badge-icon" aria-hidden="true">▶</span><span class="badge-text">CLIP</span></div>'
+      ? '<video poster="' + thumbUrl + '" muted loop preload="none" playsinline data-src="' + previewUrl + '" data-file="' + fileUrl + '"></video><div class="badge" data-dur-badge data-dur-path="' + safePath + '" data-dur-revision="' + item.sourceRevision + '"><span class="badge-icon" aria-hidden="true">▶</span><span class="badge-text">CLIP</span></div>'
       : '<img src="' + thumbUrl + (jpegXr ? '&amp;jxr=3' : '') + '" alt="' + safeName + '" loading="lazy"' +
         (jpegXr ? ' data-jxr-thumb><span class="jpeg-xr-placeholder" hidden>JPEG XR · Preview unavailable</span>' :
           ' data-fallback="' + fileUrl + '">');
-    return '<div class="tile" role="button" tabindex="0" data-index="' + i + '" aria-label="' + ariaLabel + '">' +
+    return '<div class="tile" role="button" tabindex="0" data-index="' + i + '" data-library-key="' + safePath + '" aria-label="' + ariaLabel + '">' +
       '<button type="button" class="tile-star' + (starred ? ' starred' : '') +
         '" data-path="' + safePath + '" data-group="' + escapeHtml(item.groupId || '') + '" aria-label="' + (starred ? 'Unstar ' : 'Star ') + safeName +
         '" title="' + (starred ? 'Unstar capture' : 'Star capture') + '">' + (starred ? '★' : '☆') + '</button>' +
@@ -589,12 +617,12 @@
           try { video.currentTime = 0; } catch (e) {}
         });
       }
-      tile.addEventListener('click', function () { openLightbox(item, items, idx); });
+      tile.addEventListener('click', function () { openLightbox(item, items, idx, container.id, tile); });
       tile.addEventListener('keydown', function (e) {
         if (e.target !== tile) return;
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
-        openLightbox(item, items, idx);
+        openLightbox(item, items, idx, container.id, tile);
       });
     });
     if (durObserver) {
@@ -667,7 +695,9 @@
   var gamesSearchEl  = $('gamesSearch');
   var gamesCountEl   = $('gamesCountLabel');
 
-  gamesSearchEl.addEventListener('input', function () {
+  gamesSearchEl.addEventListener('input', renderFilteredGames);
+
+  function renderFilteredGames() {
     var q     = gamesSearchEl.value.trim().toLowerCase();
     var games = Object.keys(allCaptures).sort().filter(function (g) {
       var dn = (gameMeta[g] && gameMeta[g].displayName) || g;
@@ -675,7 +705,7 @@
     });
     gamesCountEl.textContent = q ? games.length + ' RESULTS' : '';
     renderGamesGrid(games);
-  });
+  }
 
   function renderGamesGrid(games) {
     if (platformFilter !== 'All') {
@@ -700,7 +730,7 @@
 
       // Use actual thumbnail if available
       var artItem = items.find(function (i) { return i.type === 'image'; }) || items[0];
-      var thumbUrl = artItem ? '/thumb/' + encodeURIComponent(artItem.path) + '?v=2' : null;
+      var thumbUrl = artItem ? '/thumb/' + encodeURIComponent(artItem.path) + '?v=' + artItem.sourceRevision : null;
 
       var artHtml;
       if (thumbUrl) {
@@ -731,7 +761,7 @@
           '</div>';
       }
 
-      return '<div class="game-card" role="button" tabindex="0" data-game="' + escapeHtml(game) +
+      return '<div class="game-card" role="button" tabindex="0" data-library-key="' + escapeHtml(game) + '" data-game="' + escapeHtml(game) +
         '" aria-label="Open ' + escapeHtml(displayName) + ', ' + count + (count === 1 ? ' capture' : ' captures') + '">' +
         artHtml +
         '<div class="game-card-info">' +
@@ -772,14 +802,13 @@
   function navigateLightbox(delta) {
     var newIdx = lightboxIndex + delta;
     if (newIdx < 0 || newIdx >= lightboxQueue.length) return;
-    openLightbox(lightboxQueue[newIdx], lightboxQueue, newIdx);
+    openLightbox(lightboxQueue[newIdx], lightboxQueue, newIdx, lightboxOrigin);
   }
 
-  function openLightbox(item, queue, idx) {
+  function openLightbox(item, queue, idx, origin, opener) {
+    lightboxOrigin = origin;
     currentItem = item;
-    // Snapshot the queue: Recent tiles pass the live `recentItems` array, which
-    // the poll/settings reset mutates in place. Without the copy, pressing arrow
-    // keys mid-refresh navigates an empty/reshuffled queue.
+    // Keep navigation stable until a complete refresh reconciles this viewer.
     lightboxQueue = queue ? queue.slice() : [];
     lightboxIndex = (idx !== undefined) ? idx : -1;
 
@@ -788,6 +817,14 @@
     variant.value = 'png';
     showVariant(item.variants?.png || item);
 
+    updateLightboxInfo(item);
+    updateNavArrows();
+    lbMeta.hidden = false;
+    openDialog(lightbox, $('lbClose'));
+    if (opener) lightbox._returnFocus = opener;
+  }
+
+  function updateLightboxInfo(item) {
     var parsedGame = gameMeta[item.game] || parsePlatform(item.game);
     var displayGame = parsedGame.displayName || item.game;
     var platform = parsedGame.platform || item.platform || '';
@@ -802,9 +839,29 @@
     $('lbStar').classList.toggle('starred', starred);
     $('lbStar').setAttribute('aria-label', starred ? 'Unstar capture' : 'Star capture');
 
+  }
+
+  function syncLightboxQueue() {
+    if (!currentItem || !currentVariant) return;
+    let queue = recentItems;
+    if (lightboxOrigin === 'starredGrid') queue = starredItems();
+    if (lightboxOrigin === 'drilldownGrid') {
+      queue = (allCaptures[currentItem.game] || []).map(item => ({ ...item, game: currentItem.game }));
+    }
+    const index = queue.findIndex(item => (item.variants ? Object.values(item.variants) : [item])
+      .some(file => file.path === currentVariant.path && file.sourceRevision === currentVariant.sourceRevision));
+    if (index < 0) return;
+    lightboxQueue = queue.slice();
+    lightboxIndex = index;
+    const item = lightboxQueue[index];
+    const selection = Object.entries(item.variants || {}).find(([, file]) => file.path === currentVariant.path);
+    currentItem = item;
+    currentVariant = selection?.[1] || item;
+    $('lbVariant').hidden = !item.groupId;
+    if (selection) $('lbVariant').value = selection[0];
+    $('lbDownload').hidden = !/\.jxr$/i.test(currentVariant.path) && !item.groupId;
+    updateLightboxInfo(item);
     updateNavArrows();
-    lbMeta.hidden = false;
-    openDialog(lightbox, $('lbClose'));
   }
 
   function showVariant(variant) {
@@ -829,7 +886,7 @@
     $('lbName').textContent = variant.name;
     $('lbDetail').hidden = true;
     $('lbMetaSep2').hidden = true;
-    fetchFileMeta(variant.path);
+    fetchFileMeta(variant);
   }
 
   $('lbVariant').addEventListener('change', function () {
@@ -845,6 +902,11 @@
       try { vid.load(); } catch (e) {}
     }
     if (document.fullscreenElement) document.exitFullscreen();
+    if (!lightbox._returnFocus?.isConnected && lightboxOrigin && currentItem) {
+      const origin = $(lightboxOrigin);
+      const tiles = origin ? [...origin.querySelectorAll('[data-library-key]')] : [];
+      lightbox._returnFocus = tiles.find(tile => tile.dataset.libraryKey === currentItem.path) || tiles[0];
+    }
     closeDialog(lightbox);
     lbContent.innerHTML = '';
     lbMeta.hidden = true;
@@ -858,15 +920,16 @@
     lightboxIndex = -1;
   }
 
-  async function fetchFileMeta(filePath) {
-    if (metaCache[filePath] === undefined) {
+  async function fetchFileMeta(file) {
+    const key = file.sourceRevision;
+    if (metaCache[key] === undefined) {
       try {
-        var res = await fetch('/api/file-meta?path=' + encodeURIComponent(filePath));
-        metaCache[filePath] = res.ok ? await res.json() : null;
-      } catch { metaCache[filePath] = null; }
+        const res = await fetch('/api/file-meta?path=' + encodeURIComponent(file.path));
+        metaCache[key] = res.ok ? await res.json() : null;
+      } catch { metaCache[key] = null; }
     }
-    var m = metaCache[filePath];
-    if (!m || currentVariant?.path !== filePath) return;
+    const m = metaCache[key];
+    if (!m || currentVariant?.sourceRevision !== key) return;
     var parts = [m.size];
     if (m.dimensions) parts.push(m.dimensions);
     if (m.duration) parts.push(m.duration);
@@ -948,14 +1011,6 @@
       }
       if (refreshInFlight) await refreshInFlight;
       await refreshLibrary(false);
-      if (currentItem && currentVariant?.path === context.path) {
-        const item = allCaptures[currentItem.game]?.find(candidate => candidate.path === currentItem.path);
-        if (item) {
-          lightboxQueue[lightboxIndex] = { ...item, game: currentItem.game };
-          currentItem = lightboxQueue[lightboxIndex];
-          $('lbDate').textContent = formatDate(item.capturedAt ?? item.mtime, true);
-        }
-      }
     } catch (err) {
       if (dateEditor === context) $('dateMsg').textContent = err.message;
     } finally {
@@ -1199,7 +1254,6 @@
       });
       if (!res.ok) throw new Error('Could not save grouping');
       if (refreshInFlight) await refreshInFlight;
-      recentTotal = 0;
       await refreshLibrary(true);
     } catch {
       this.checked = !enabled;
@@ -1242,6 +1296,9 @@
         msg.textContent = '✓ PATH UPDATED';
         msg.className = 'settings-msg ok';
         await Promise.all([loadConfig(), loadFavorites()]);
+        if (refreshInFlight) await refreshInFlight;
+        recentWindow = 0;
+        recentItems = [];
         await refreshLibrary(true);
       } else {
         msg.textContent = '✗ ' + (data.error || 'failed');
@@ -1397,14 +1454,19 @@
     await Promise.all([loadConfig(), loadFavorites()]);
     await refreshLibrary(false);
 
+    let polling = false;
     setInterval(async function () {
+      if (polling || refreshInFlight || document.hidden) return;
+      polling = true;
       try {
-        var res = await fetch('/api/captures/version?view=gallery');
-        if (!res.ok) return;
-        var newVersion = versionKey(await res.json());
-        if (newVersion === capturesVersion) return;
-        await refreshLibrary(false);
-      } catch {}
-    }, 30000);
+        const res = await fetch('/api/captures/version?view=gallery');
+        if (res.status === 401) { window.location.href = '/login'; return; }
+        if (!res.ok) throw new Error('Could not sync library');
+        const version = await res.json();
+        updateLibraryHealth(version.library.status, version.library.stale);
+        if (version.revision !== capturesVersion) await refreshLibrary(false);
+      } catch { updateLibraryHealth('connection'); }
+      finally { polling = false; }
+    }, 5000);
   })();
 })();

@@ -19,12 +19,14 @@ const {
   getPlatformInfo,
 } = require('./lib/runtime');
 const { CaptureGroups } = require('./lib/capture-groups');
+const { LibraryInventory, directoryStamp } = require('./lib/library-inventory');
 const { readJson } = require('./lib/cache-files');
-const { libraryIdentity, requireSeparateStorage, sourceSignature, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
+const { libraryIdentity, requireSeparateStorage, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
 const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
+  VIDEO_EXTENSIONS: VIDEO_EXT,
   isPathInside,
   normalizeSiteUrl: normalizeSiteUrlValue,
   resolveSafeRelPath,
@@ -165,7 +167,6 @@ const FAVORITES_FILE = path.join(DATA_DIR, 'favorites.json');
 const SESSION_SECRET_FILE = path.join(DATA_DIR, 'session.secret');
 const SESSION_DIR = path.join(DATA_DIR, 'sessions');
 const SETUP_TOKEN_FILE = path.join(DATA_DIR, 'setup.token');
-const VIDEO_EXT = new Set(['.mp4', '.webm', '.mov']);
 const SHARE_TOKEN_RE = /^[a-f0-9]{64}$/i;
 const MAX_REL_PATH_LENGTH = readPositiveIntEnv('MAX_REL_PATH_LENGTH', 4096);
 const MIN_PASSWORD_LENGTH = readPositiveIntEnv('MIN_PASSWORD_LENGTH', 8);
@@ -183,16 +184,10 @@ if (initialLibrary) requireSeparateStorage(initialLibrary, DATA_DIR);
 assertDirectoryWritable(DATA_DIR);
 getCache(); // Fence other writers before initializing session or configuration files.
 
-const CAPTURE_CACHE_TTL = readPositiveIntEnv('CAPTURE_CACHE_TTL', 5000);
+const RECONCILE_INTERVAL = Math.max(1000, readPositiveIntEnv('CAPTURE_CACHE_TTL', 30000));
 const FILE_META_CACHE_LIMIT = readPositiveIntEnv('FILE_META_CACHE_LIMIT', 500);
 const PREGENERATE_THUMBS = readBooleanEnv('PREGENERATE_THUMBS', true);
 const PREGENERATE_THUMBS_LIMIT = readPositiveIntEnv('PREGENERATE_THUMBS_LIMIT', Infinity);
-const captureCache = {
-  key: '',
-  stamp: 0,
-  value: {},
-  inFlight: null,
-};
 const fileMetaCache = new Map();
 
 function pruneFileMetaCache() {
@@ -736,22 +731,16 @@ app.get('/api/version', csrfLimiter, (req, res) => {
   res.json({ version: APP_VERSION });
 });
 
-const SCAN_GAME_CONCURRENCY = 8;
-
-function directoryStamp(dir) {
-  const stat = fs.statSync(dir, { bigint: true });
-  return [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs].join('/');
-}
+const inventory = new LibraryInventory({ interval: RECONCILE_INTERVAL, onUpdate: inventoryChanged });
+const captureUrlRevisions = new WeakMap();
 
 const captureGroups = new CaptureGroups(getCache().lock.path);
 const groupFavoritesPath = path.join(getCache().lock.path, 'group-favorites.json');
 const captureDates = new CaptureDateState(getCache().lock.path);
 const datedViews = new Map();
 let galleryCache;
-function galleryProjection(snapshot, root, grouping) {
-  let library;
-  try { library = libraryIdentity(root); }
-  catch { return { games: snapshot, relationships: new Map(), pending: new Set() }; }
+function galleryProjection(snapshot, namespace, grouping) {
+  const library = { namespace };
   const revision = captureGroups.revision;
   if (galleryCache?.snapshot === snapshot && galleryCache.namespace === library.namespace &&
       galleryCache.revision === revision && galleryCache.grouping === grouping) return galleryCache.value;
@@ -760,39 +749,56 @@ function galleryProjection(snapshot, root, grouping) {
   return value;
 }
 
-function captureView(snapshot, cfg, gallery) {
-  const zone = normalizeZone(cfg.captureTimezone ?? '') || '';
-  const grouping = gallery && cfg.groupCaptures !== false;
-  let namespace = '';
-  try { namespace = libraryIdentity(cfg.capturesPath).namespace; } catch {}
+function sourceRevision(file, namespace) {
+  if (captureUrlRevisions.has(file)) return captureUrlRevisions.get(file);
+  const revision = digest([namespace, file.path, file.signature]);
+  captureUrlRevisions.set(file, revision);
+  return revision;
+}
+
+function captureView(state, cfg, gallery) {
+  const { games: snapshot, namespace } = state;
+  const zone = normalizeZone(cfg?.captureTimezone ?? '') || '';
+  const grouping = gallery && cfg?.groupCaptures !== false;
   const pairRevision = grouping ? captureGroups.revision : 0;
-  const key = JSON.stringify([namespace, zone, grouping, pairRevision, captureDates.revision]);
+  const key = JSON.stringify([state.revision, zone, grouping, pairRevision, captureDates.revision]);
   const cached = datedViews.get(Boolean(gallery));
   if (cached?.snapshot === snapshot && cached.key === key) return cached;
-  const physicalOrGrouped = grouping ? galleryProjection(snapshot, cfg.capturesPath, true).games : snapshot;
+  const physicalOrGrouped = grouping ? galleryProjection(snapshot, namespace, true).games : snapshot;
   const games = captureDates.project(physicalOrGrouped, namespace, zone);
+  const raw = new Map(Object.values(snapshot).flat().map(file => [file.path, file]));
+  for (const files of Object.values(games)) {
+    for (const item of files) {
+      item.sourceRevision = sourceRevision(raw.get(item.path), namespace);
+      for (const variant of Object.values(item.variants || {})) {
+        variant.sourceRevision = sourceRevision(raw.get(variant.path), namespace);
+      }
+    }
+  }
   const items = Object.entries(games).flatMap(([game, files]) => files.map(item => ({ ...item, game }))).sort(compareCaptures);
-  const revision = digest([namespace, zone, grouping, items.map(item => [item.path, item.mtime, item.capturedAt,
-    item.dateSource, item.dateZone, item.detectedAt, item.detectedSource, item.groupId,
-    item.variants && Object.values(item.variants).map(variant => [variant.path, variant.mtime, variant.capturedAt,
-      variant.dateSource, variant.dateZone, variant.detectedAt, variant.detectedSource])])]);
-  const view = { snapshot, key, games, items, revision, grouping };
+  const revision = digest([state.revision, zone, grouping, items]);
+  let physicalTotal = 0;
+  let maxMtime = 0;
+  for (const files of Object.values(snapshot)) {
+    physicalTotal += files.length;
+    if (files.length && files[0].mtime > maxMtime) maxMtime = files[0].mtime;
+  }
+  const view = { snapshot, key, games, items, revision, grouping, physicalTotal, maxMtime };
   datedViews.set(Boolean(gallery), view);
   return view;
 }
 
-function queueCaptureDates() {
+function queueCaptureDates(state = inventory.active) {
+  if (state?.status !== 'healthy') return;
   const cfg = loadConfig();
-  if (!cfg?.capturesPath) return;
-  const root = cfg.capturesPath;
+  if (!cfg?.capturesPath || path.resolve(cfg.capturesPath) !== state.root) return;
   const zone = normalizeZone(cfg.captureTimezone ?? '') || '';
-  const current = () => {
-    const config = loadConfig();
-    return config?.capturesPath === root && (normalizeZone(config.captureTimezone ?? '') || '') === zone;
-  };
-  getCapturesSnapshot().then(snapshot => {
-    if (current() && Object.keys(snapshot).length) return captureDates.enrich(snapshot, libraryIdentity(root), zone, current);
-  }).catch(() => { /* Filename and filesystem dating remain available. */ });
+  const current = () => inventory.active === state && state.status === 'healthy' &&
+    (normalizeZone(loadConfig()?.captureTimezone ?? '') || '') === zone;
+  try {
+    const work = captureDates.enrich(state.stable, libraryIdentity(state.root), zone, current);
+    work?.catch(() => { /* Filename and filesystem dating remain available. */ });
+  } catch { /* The source mount can go offline during a scan. */ }
 }
 
 function dateSourceFor(relative) {
@@ -813,12 +819,14 @@ function dateDetails({ library, file, zone, sourceId }) {
 
 function currentCompanion(cfg, relative) {
   const dir = path.posix.dirname(relative);
-  const files = captureCache.value[dir];
-  if (!files?.pairable || captureCache.key !== path.resolve(cfg.capturesPath)) return null;
+  const state = inventory.active;
+  const files = state?.games[dir];
+  if (!files?.pairable || state.root !== path.resolve(cfg.capturesPath) || state.status !== 'healthy') return null;
   try {
     const library = libraryIdentity(cfg.capturesPath);
     if (directoryStamp(path.join(library.real, dir)) !== files.directoryStamp) return null;
-    return captureGroups.match(captureCache.value, library, relative);
+    if (library.namespace !== state.namespace) return null;
+    return captureGroups.match(state.games, library, relative);
   } catch { return null; }
 }
 
@@ -846,115 +854,51 @@ function sharedJpegXrPaths(root) {
   return paths;
 }
 
-async function scanCapturesFromDir(capturesDir) {
-  let topEntries;
-  try {
-    topEntries = await fs.promises.readdir(capturesDir, { withFileTypes: true });
-  } catch {
-    return {};
-  }
-  const games = topEntries.filter(d => d.isDirectory());
-  const result = Object.create(null);
-
-  let cursor = 0;
-  async function worker() {
-    while (cursor < games.length) {
-      const game = games[cursor++];
-      const gameDir = path.join(capturesDir, game.name);
-      try {
-        const stamp = directoryStamp(gameDir);
-        let complete = true;
-        const files = await fs.promises.readdir(gameDir);
-        const candidates = files.filter(f => ALLOWED_EXT.has(path.extname(f).toLowerCase()));
-        const statted = await Promise.all(candidates.map(async f => {
-          try {
-            const ext = path.extname(f).toLowerCase();
-            const stat = await fs.promises.lstat(path.join(gameDir, f), { bigint: true });
-            if (!stat.isFile()) return null;
-            const file = {
-              name: f,
-              path: `${game.name}/${f}`,
-              type: VIDEO_EXT.has(ext) ? 'video' : 'image',
-              mtime: Number(stat.mtimeNs) / 1e6,
-            };
-            Object.defineProperty(file, 'signature', { value: sourceSignature(stat) });
-            return file;
-          } catch { complete = false; return null; }
-        }));
-        const good = statted.filter(Boolean).sort((a, b) => b.mtime - a.mtime);
-        if (good.length > 0) {
-          const unchanged = complete && stamp === directoryStamp(gameDir);
-          Object.defineProperties(good, { pairable: { value: unchanged }, directoryStamp: { value: stamp } });
-          result[game.name] = good;
-        }
-      } catch { /* skip unreadable game dir */ }
+async function getInventory(force = false) {
+  let root = loadConfig()?.capturesPath;
+  while (root) {
+    const state = await inventory.read(root, force);
+    const configured = loadConfig()?.capturesPath;
+    if (configured === root && inventory.active === state) {
+      if (force && PREGENERATE_THUMBS && state.status === 'healthy') queueLibrary();
+      return state;
     }
+    root = configured;
   }
-
-  const workerCount = Math.min(SCAN_GAME_CONCURRENCY, games.length) || 1;
-  await Promise.all(Array.from({ length: workerCount }, worker));
-  return result;
+  return { games: {}, status: 'unavailable', stale: false, namespace: '', revision: '' };
 }
 
-function getCapturesSnapshot(force = false) {
-  const cfg = loadConfig();
-  if (!cfg) return Promise.resolve({});
-  const capturesDir = path.resolve(cfg.capturesPath);
-  const key = capturesDir;
-  const now = Date.now();
-  if (!force && captureCache.key === key && (now - captureCache.stamp) < CAPTURE_CACHE_TTL) {
-    return Promise.resolve(captureCache.value);
-  }
-  // Coalesce concurrent scans so a burst of requests triggers one scan, not N.
-  if (captureCache.inFlight && captureCache.inFlight.key === key) {
-    return captureCache.inFlight.promise;
-  }
-  let promise;
-  promise = (async () => {
-    try {
-      const value = await scanCapturesFromDir(capturesDir);
-      // Only write the cache if we're still the active in-flight scan.
-      // A concurrent path change or later scan may have taken over; stomping
-      // a fresher result would force an unnecessary rescan next request.
-      if (captureCache.inFlight && captureCache.inFlight.promise === promise) {
-        captureCache.key = key;
-        captureCache.stamp = Date.now();
-        captureCache.value = value;
-      }
-      return value;
-    } finally {
-      if (captureCache.inFlight && captureCache.inFlight.promise === promise) {
-        captureCache.inFlight = null;
-      }
-    }
-  })();
-  captureCache.inFlight = { key, promise };
-  return promise;
+function currentInventory(state, namespace = state.namespace, mount = state.mount) {
+  return inventory.active === state && state.status === 'healthy' && state.namespace === namespace && state.mount === mount &&
+    path.resolve(loadConfig()?.capturesPath || '') === state.root;
 }
 
-// Snapshot and category generations belong to the initiating request. A path
-// change or confirmed clear while the scan is in flight cancels stale work.
-async function renderLibrary(options = {}) {
-  const root = loadConfig()?.capturesPath;
-  if (!root) return;
+// Jobs only receive sources that held the same physical signature across two scans.
+async function renderLibrary(state, { category, limit = PREGENERATE_THUMBS_LIMIT } = {}) {
+  const snapshot = state.stable;
+  const root = state.root;
+  const namespace = state.namespace;
+  const mount = state.mount;
+  const currentRoot = () => currentInventory(state, namespace, mount);
+  if (!currentRoot()) return false;
   const store = getCache();
   const generations = new Map(store.generations);
-  const currentRoot = () => loadConfig()?.capturesPath === root;
-  if (options.maintenance) {
-    await migrateLegacy(root, currentRoot, generations);
-    if (!currentRoot()) return;
-    await maintainCache(root);
-  } else store.prepare(libraryIdentity(root));
-  const snapshot = await getCapturesSnapshot(true);
-  if (!currentRoot()) return;
+  const library = libraryIdentity(root);
+  if (library.namespace !== namespace) return false;
+  store.prepare(library);
   const grouping = loadConfig()?.groupCaptures !== false;
   const shared = sharedJpegXrPaths(root);
+  const dates = captureDates.project(snapshot, namespace, normalizeZone(loadConfig()?.captureTimezone ?? '') || '');
+  const physical = new Map(Object.values(snapshot).flat().map(file => [file.path, file.signature]));
+  for (const files of Object.values(dates)) {
+    for (const file of files) Object.defineProperty(file, 'signature', { value: physical.get(file.path) });
+  }
   const render = (skip, selectCompanion) =>
-    pregenerate(snapshot, root, { ...options, generations, currentRoot, skip, selectCompanion });
+    pregenerate(dates, root, { category, limit, generations, currentRoot, skip, selectCompanion });
   const sharedCompanion = relative => shared.has(relative) ? currentCompanion(loadConfig(), relative)?.png : null;
-  if (!options.category && grouping) {
-    const initial = galleryProjection(snapshot, root, true);
-    const library = libraryIdentity(root);
+  let remaining;
+  if (!category && grouping) {
+    const initial = galleryProjection(snapshot, namespace, true);
     const verify = captureGroups.verify(snapshot, library, async file => {
       const existing = lookup(root, file.path, 'thumbnail');
       if (existing) return existing;
@@ -963,34 +907,98 @@ async function renderLibrary(options = {}) {
     }, () => currentRoot() && loadConfig()?.groupCaptures !== false);
     const skip = file => initial.pending.has(file.path) ||
       (initial.relationships.get(file.path)?.jxr.path === file.path && !shared.has(file.path));
-    await Promise.all([verify, render(skip, sharedCompanion)]);
-    if (!currentRoot()) return;
-    const checked = galleryProjection(snapshot, root, loadConfig()?.groupCaptures !== false);
-    await render(file => !initial.pending.has(file.path) ||
+    const [, moreInitial] = await Promise.all([verify, render(skip, sharedCompanion)]);
+    if (!currentRoot()) return false;
+    const checked = galleryProjection(snapshot, namespace, loadConfig()?.groupCaptures !== false);
+    const morePairs = await render(file => !initial.pending.has(file.path) ||
+      checked.pending.has(file.path) ||
       (checked.relationships.get(file.path)?.jxr.path === file.path && !shared.has(file.path)), sharedCompanion);
-  } else {
-    await render();
+    remaining = moreInitial || morePairs;
+  } else remaining = await render();
+  if (!remaining) {
+    await migration.refresh(store);
+    await store.survey();
   }
-  await migration.refresh(store);
-  await store.survey();
+  return remaining;
 }
 
-function queueLibrary(options) {
-  renderLibrary(options).catch(err => term.logError('render', err.message));
+const renderQueue = new Map();
+let rendering = false;
+let maintenanceRequested = false;
+let maintenanceActive = false;
+
+function queueLibrary({ category, state = inventory.active } = {}) {
+  if (!state) return;
+  renderQueue.set(category || '', state);
+  drainRenderQueue();
+}
+
+async function drainRenderQueue() {
+  if (rendering) return;
+  rendering = true;
+  try {
+    for (const [category, state] of renderQueue) {
+      if (!currentInventory(state)) {
+        if (inventory.active !== state) renderQueue.delete(category);
+        continue;
+      }
+      if (category && state.settling) continue;
+      if (!category && state.migratedNamespace !== state.namespace) continue;
+      renderQueue.delete(category);
+      try {
+        if (await renderLibrary(state, { category }) && currentInventory(state) && !renderQueue.has(category)) {
+          renderQueue.set(category, state);
+        }
+      } catch (err) { term.logWarn('render', err.message); }
+    }
+  } finally { rendering = false; }
+}
+
+function inventoryChanged(state) {
+  if (state.status !== 'healthy') {
+    maintenanceRequested = true;
+    return;
+  }
+  if (state.migratedNamespace !== state.namespace) maintenanceRequested = true;
+  queueCaptureDates(state);
+  if (PREGENERATE_THUMBS) queueLibrary({ state });
+  else drainRenderQueue();
+  runMaintenance(state);
+}
+
+async function runMaintenance(state) {
+  if (!maintenanceRequested || maintenanceActive || !currentInventory(state) || state.settling) return;
+  maintenanceRequested = false;
+  maintenanceActive = true;
+  const { revision, namespace, mount } = state;
+  const current = () => currentInventory(state, namespace, mount) && state.revision === revision;
+  try {
+    await migrateLegacy(state.root, current);
+    if (current()) {
+      state.migratedNamespace = namespace;
+      drainRenderQueue();
+      await maintainCache(state.root, () => current() && inventory.matchesStorage(state));
+    }
+  } catch (err) { term.logWarn('cache', err.message); }
+  finally {
+    maintenanceActive = false;
+    if (!current()) maintenanceRequested = true;
+    if (maintenanceRequested && inventory.active) runMaintenance(inventory.active);
+  }
 }
 
 async function renderSharedJpegXrs() {
   const cfg = loadConfig();
-  if (!cfg?.capturesPath) return;
-  const root = cfg.capturesPath;
+  const state = inventory.active;
+  if (!state || !currentInventory(state)) return;
+  const root = state.root;
   const paths = sharedJpegXrPaths(root);
   if (!paths.size) return;
-  const currentRoot = () => loadConfig()?.capturesPath === root;
-  // Share discovery reuses the existing scan. It does not scan the library.
-  if (captureCache.key !== path.resolve(root)) return;
-  const projection = galleryProjection(captureCache.value, root, cfg.groupCaptures !== false);
-  const shared = [...paths].filter(relative => cfg.groupCaptures === false || !projection.pending.has(relative))
-    .map(relative => ({ path: relative, type: 'image', mtime: 0 }));
+  const { namespace, mount } = state;
+  const currentRoot = () => currentInventory(state, namespace, mount);
+  const projection = galleryProjection(state.stable, namespace, cfg.groupCaptures !== false);
+  const shared = Object.values(state.stable).flat().filter(file => paths.has(file.path) &&
+    (cfg.groupCaptures === false || !projection.pending.has(file.path)));
   await pregenerate({ shared }, root, {
     category: 'rendition', currentRoot, limit: PREGENERATE_THUMBS_LIMIT,
     selectCompanion: relative => currentCompanion(cfg, relative)?.png,
@@ -998,16 +1006,22 @@ async function renderSharedJpegXrs() {
 }
 
 function queueMaintenance() {
-  if (!isConfigured()) return;
-  queueCaptureDates();
-  if (PREGENERATE_THUMBS) queueLibrary({ limit: PREGENERATE_THUMBS_LIMIT, maintenance: true });
-  else {
-    const root = loadConfig().capturesPath;
-    const current = () => loadConfig()?.capturesPath === root;
-    Promise.all([getCapturesSnapshot(true), migrateLegacy(root, current)])
-      .then(() => { if (current()) return maintainCache(root); })
-      .catch(err => term.logWarn('cache', err.message));
-  }
+  const root = loadConfig()?.capturesPath;
+  if (!root) return;
+  maintenanceRequested = true;
+  inventory.read(root, true).then(state => {
+    if (!currentInventory(state)) return;
+    queueCaptureDates(state);
+    if (PREGENERATE_THUMBS) queueLibrary({ state });
+    return runMaintenance(state);
+  }).catch(err => term.logWarn('cache', err.message));
+}
+
+function libraryStatus(state) { return { status: state.status, stale: state.stale }; }
+
+function setInventoryHeaders(res, state, revision) {
+  return res.set({ 'Cache-Control': 'private, no-store', 'X-Capture-Revision': revision,
+    'X-Library-Health': state.status, 'X-Library-Stale': String(state.stale) });
 }
 
 app.get('/api/cache', requireAuth, fileMetaLimiter, (req, res) => {
@@ -1122,9 +1136,7 @@ app.post('/api/setup/complete', setupLimiter, requireSetupNotDone, requireSetupT
   clearGeneratedSetupToken();
   configCache = cfg;
   try { configCacheMtime = fs.statSync(CONFIG_FILE).mtimeMs; } catch {}
-  captureCache.stamp = 0;
-  captureCache.key = '';
-  captureCache.value = {};
+  inventory.close();
   setRenderMode(mode, device);
   res.json({ ok: true });
   queueMaintenance();
@@ -1173,10 +1185,10 @@ app.get('/api/captures', requireAuth, (req, res, next) => {
   next();
 }, async (req, res) => {
   try {
-    const physical = await getCapturesSnapshot(shouldForceRefresh(req));
+    const state = await getInventory(shouldForceRefresh(req));
     const cfg = loadConfig();
-    const view = captureView(physical, cfg, req.query.view === 'gallery');
-    res.set('X-Capture-Revision', view.revision).json(view.games);
+    const view = captureView(state, cfg, req.query.view === 'gallery');
+    setInventoryHeaders(res, state, view.revision).json(view.games);
   } catch { res.status(500).json({ error: 'scan failed' }); }
 });
 
@@ -1184,35 +1196,31 @@ app.get('/api/captures/recent', requireAuth, (req, res, next) => {
   if (shouldForceRefresh(req)) return mutationLimiter(req, res, next);
   next();
 }, async (req, res) => {
-  let snapshot;
-  try { snapshot = await getCapturesSnapshot(shouldForceRefresh(req)); }
+  let state;
+  try { state = await getInventory(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
   const gallery = req.query.view === 'gallery';
-  const view = captureView(snapshot, loadConfig(), gallery);
+  const view = captureView(state, loadConfig(), gallery);
+  setInventoryHeaders(res, state, view.revision);
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 120));
   if (offset > 0 && typeof req.query.revision === 'string' && req.query.revision !== view.revision) {
     return res.status(409).json({ error: 'Capture ordering changed', revision: view.revision });
   }
-  const physicalTotal = Object.values(snapshot).reduce((count, files) => count + files.length, 0);
-  res.json({ total: view.items.length, items: view.items.slice(offset, offset + limit), revision: view.revision,
-    ...(gallery && { physicalTotal, groupingVersion: view.revision }) });
+  res.json({ total: view.items.length, items: view.items.slice(offset, offset + limit), revision: view.revision, library: libraryStatus(state),
+    ...(gallery && { physicalTotal: view.physicalTotal, groupingVersion: view.revision }) });
 });
 
 app.get('/api/captures/version', requireAuth, async (req, res) => {
-  let snapshot;
-  try { snapshot = await getCapturesSnapshot(shouldForceRefresh(req)); }
+  let state;
+  try { state = await getInventory(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
   const gallery = req.query.view === 'gallery';
-  const view = captureView(snapshot, loadConfig(), gallery);
-  let physicalTotal = 0;
-  let maxMtime = 0;
-  for (const files of Object.values(snapshot)) {
-    physicalTotal += files.length;
-    if (files.length && files[0].mtime > maxMtime) maxMtime = files[0].mtime;
-  }
-  res.json({ total: view.items.length, games: Object.keys(view.games).length, maxMtime, revision: view.revision,
-    ...(gallery && { physicalTotal, grouping: view.grouping, pairRevision: captureGroups.revision }) });
+  const view = captureView(state, loadConfig(), gallery);
+  setInventoryHeaders(res, state, view.revision);
+  res.json({ total: view.items.length, games: Object.keys(view.games).length, maxMtime: view.maxMtime,
+    revision: view.revision, library: libraryStatus(state),
+    ...(gallery && { physicalTotal: view.physicalTotal, grouping: view.grouping, pairRevision: captureGroups.revision }) });
 });
 
 app.get('/api/config', requireAuth, (req, res) => {
@@ -1326,9 +1334,7 @@ app.post('/api/config/path', requireAuth, mutationLimiter, requireCsrf, (req, re
     requireSeparateStorage(libraryIdentity(resolved), DATA_DIR);
     cfg.capturesPath = resolved;
     saveConfig(cfg);
-    captureCache.stamp = 0;
-    captureCache.key = '';
-    captureCache.value = {};
+    inventory.close();
     res.json({ ok: true, capturesPath: resolved });
     queueMaintenance();
   } catch {
@@ -1644,7 +1650,7 @@ function startServer() {
     queueMaintenance();
     const timer = setInterval(queueMaintenance, 5 * 60 * 1000);
     timer.unref();
-    server.once('close', () => clearInterval(timer));
+    server.once('close', () => { clearInterval(timer); inventory.close(); });
     if (PREGENERATE_THUMBS) {
       let sharePass;
       const shareTimer = setInterval(() => {

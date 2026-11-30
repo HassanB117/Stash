@@ -7,6 +7,7 @@ const { MediaCache } = require('./lib/media-cache');
 const { libraryIdentity, describeSource, withPinnedSource, cacheEntry } = require('./lib/cache-identity');
 const { execFile } = require('child_process');
 const { probeMedia } = require('./lib/media-probe');
+const { compareCaptures } = require('./lib/capture-dates');
 const term = require('./term');
 const { renderJpegXr, probeJpegXr } = require('./lib/jpeg-xr');
 const {
@@ -386,11 +387,11 @@ function entryFor(library, relative, category) {
   return source && cacheEntry(source, category, { mode: renderMode, device: hardwareDevice });
 }
 
-async function maintainCache(root) {
+async function maintainCache(root, canClean) {
   const library = libraryIdentity(root);
   const store = getCache();
   store.prepare(library);
-  return store.survey({ cleanup: true, replacementFor: record => {
+  return store.survey({ cleanup: true, canClean, replacementFor: record => {
     if (record.source.namespace !== library.namespace) return null;
     return entryFor(library, record.source.relative, record.category);
   } });
@@ -460,17 +461,19 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, skip
   const store = getCache();
   const library = libraryIdentity(root);
   store.prepare(library);
-  const files = Object.values(capturesMap).flat().sort((a, b) => b.mtime - a.mtime);
+  const files = Object.values(capturesMap).flat().sort(compareCaptures);
   // A bounded batch also limits queued closures when a large library is cold.
   let pending = [];
   let selected = 0;
-  for (let i = 0; i < files.length && selected < limit; i++) {
+  let i = 0;
+  for (; i < files.length && selected < limit; i++) {
     if (i % 64 === 0) await new Promise(resolve => setImmediate(resolve));
     if (!currentRoot()) break;
     const file = files[i];
     if (skip(file)) continue;
     const source = describeSource(library, file.path);
     if (!source) continue;
+    if (file.signature && source.signature.join('/') !== file.signature.join('/')) continue;
     let scheduled = false;
     const kinds = ['thumbnail'];
     if (file.type === 'video') kinds.push('preview');
@@ -494,6 +497,7 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, skip
     }
   }
   await Promise.all(pending);
+  return currentRoot() && i < files.length;
 }
 
 async function getImageMeta(src) {

@@ -2246,3 +2246,10 @@ main.grid > .tile > video {
 .capture-date-details { margin: 14px 0; }
 .capture-date-details dt { color: var(--text-dim); }
 .capture-date-details dd { margin: 2px 0 9px; overflow-wrap: anywhere; }
+.library-warning {
+  margin: 0;
+  padding: 10px max(16px, env(safe-area-inset-left));
+  color: #ffe0a0;
+  background: #352a19;
+  font-size: 0.875rem;
+}
