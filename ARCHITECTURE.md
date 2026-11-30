@@ -1,6 +1,6 @@
 # Stash architecture
 
-This audit describes v1.5.0 at `82922a8` and proposes the v1.6.0 design. [ROADMAP.md](ROADMAP.md) tracks implementation and verification. Docker is the recommended deployment and native Linux remains supported on x86-64 and ARM64. Phase 0 ends native Windows and macOS hosting support and must pass before the remaining v1.6.0 phases. It preserves one configured capture library, a single-user Express app, local JSON state, a vanilla client, and background media workers.
+This audit describes v1.5.0 at `82922a8` and proposes the v2.0.0 design. [ROADMAP.md](ROADMAP.md) tracks implementation and verification. Docker is the recommended deployment and native Linux remains supported on x86-64 and ARM64. Phase 0 ends native Windows and macOS hosting support and must pass before the remaining v2.0.0 phases. It preserves one configured capture library, a single-user Express app, local JSON state, a vanilla client, and background media workers.
 
 The hosting policy applies to the server process. Windows and macOS desktop browsers and mobile browsers still access Stash. Docker Desktop may run the same Linux container, with test and support coverage only where documented. Game captures from Windows, Xbox, PlayStation, Nintendo Switch and other platforms retain the same media, filename and metadata handling regardless of the server host.
 
@@ -74,7 +74,7 @@ The Phase 0 image uses Debian Trixie. Its FFmpeg package lists NVENC, VAAPI and 
 3. Preserve physical relative favorites and verify separator/encoding behavior and case collisions. Distinguish imported legacy notation from valid Linux names. Preserve the `thumbs` tree byte-for-byte wherever possible. Phase 0 relocation should retain cached bytes and information that helps prove provenance. Phase 2 decides which thumbnails and previews meet the reuse rules under the new library identity.
 4. Verify with Windows drive and UNC paths, macOS absolute paths, case and Unicode edge cases, Linux and Docker mount path changes, default/custom UID/GID, stale hardware selections, and valid/expired/missing/out-of-root share fixtures. Keep browser session caveats explicit when the public hostname, scheme or secure-cookie settings change. Document recovery from the backup and provide a path for records whose original location cannot be established safely.
 
-## Proposed v1.6.0 data flow
+## Proposed v2.0.0 data flow
 
 ```text
 Configured capture root (read access)
@@ -222,6 +222,33 @@ sort descending by `capturedAt` and then by exact path. The Recent API returns
 an ordering revision and rejects continuation against a stale revision. Phase 6
 extends the library revision to filesystem changes beyond the date projection.
 
+## Implemented Phase 6 library refresh
+
+`lib/library-inventory.js` reconciles the configured root and its game folders
+with bounded game and file stat concurrency. Its inventory digest orders exact
+paths and physical signatures deterministically. The API combines that digest
+with logical dates, groups, and published gallery fields. It exposes an opaque
+per-original revision for media URLs and a separate storage health status.
+
+Debounced, nonrecursive watchers cover the root and up to 511 game folders.
+Periodic reconciliation provides recovery after missed events, watch failures,
+or exhaustion. Scans are coalesced per configured root. A scan from an abandoned
+root cannot publish into the active inventory. New and changed originals need
+two matching physical observations separated by at least 500 ms before dispatch.
+Render workers also check the signature and current library before publishing.
+Stable changes, setup, path changes, and manual rescans queue bounded render
+batches. A capped batch skips work already completed and continues toward older
+captures. Authenticated original and derivative requests validate the original
+independently of the gallery snapshot.
+
+The inventory holds the last safe rows in memory for an unreadable directory or
+missing root. It compares Linux mount IDs and root identities before treating a
+formerly populated root as empty. Partial or unavailable inventory defers
+automatic cache maintenance. A different configured path starts fresh. The
+browser keeps loaded Recent depth, deduplicates pages against one revision,
+restores its scroll anchor and focus where the item still exists, and updates
+lightbox navigation without replacing an active media element.
+
 ## Expected file changes
 
 | Likely existing files | Planned responsibility |
@@ -233,7 +260,7 @@ extends the library revision to filesystem changes beyond the date projection.
 | `public/setup.js`, `public/setup.html` | Optional diagnostics/setup disclosure depending on the decoder and timezone decisions. Keep login flow and branding stable. |
 | `Dockerfile`, `scripts/docker-entrypoint.sh`, `docker-compose.yml`, `docker-compose.nvidia.yml`, `docker-compose.vaapi.yml`, `.dockerignore`, `.gitattributes` | Review package/runtime changes, new bundled module or fixture paths, entrypoint permissions, read-only mount and GPU overrides. Apply edits only where the chosen implementation needs them. |
 | `scripts/doctor.js`, `scripts/media-smoke.js`, `scripts/check.js`, `test/runtime.test.js`, `test/setup-capabilities.test.js`, `test/validation.test.js`, `.github/workflows/ci.yml` | Qualify functional decoders, real media, state migration and browser/API safety. Preserve existing test coverage and add tests for cache, migration, library, dates, grouping, metadata, and jobs. Extend syntax discovery if new code falls outside its roots. |
-| `README.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `.gitignore`, `package.json`, `package-lock.json` | Maintain implementation and environment docs, track the new `CHANGELOG.md` after removing its ignore rule, and prepare version `1.6.0` when verified. |
+| `README.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `.gitignore`, `package.json`, `package-lock.json` | Maintain implementation and environment docs, track the new `CHANGELOG.md` after removing its ignore rule, and verify the `2.0.0` package and runtime version at release preparation. |
 
 Proposed `lib/` boundaries are `media-cache.js` for lookup, publication and inventory, `cache-migration.js` for evidence and recovery, `library.js` for scanning and revision, `capture-dates.js` and `capture-groups.js` for projection, `media-metadata.js` for source probes, `jpeg-xr.js` for decoding and color, and `background-jobs.js` for scheduling and task state. Use a small frontend module for dashboard wiring if `public/app.js` would otherwise grow substantially. Adopt boundaries incrementally as real callers appear.
 

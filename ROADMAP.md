@@ -1,10 +1,10 @@
-# Stash v1.6.0 — Library Reliability Update
+# Stash v2.0.0 — Library Reliability Update
 
-- **Release status** — Phases 0 through 4 are complete. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 30 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 5 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 4 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46371392741).
+- **Release status** — Phases 0 through 5 are complete. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 35 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 6 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 5 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46374139502).
 
-Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
+Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v2.0.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
 Check a subtask immediately after implementing and verifying it. Record the command, fixture, result, or CI run in the relevant phase. Check a numbered work item only after all its subtasks and acceptance criteria pass. Record changes in scope and keep unresolved requirements visible. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [AGENTS.md](AGENTS.md) for repo conventions.
 
@@ -78,7 +78,7 @@ The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Lin
   - [x] Verify startup and doctor give Linux/Docker guidance before state initialization. The Linux test injects an unsupported native platform and asserts that neither command creates state.
 - [x] **0.5 Document supported hosting and migration.**
   - [x] Document Docker first and retain native Linux setup. Reviewed README for the supported hosting matrix, desktop/mobile browsers, unchanged capture inputs and conditional Docker Desktop coverage.
-  - [x] Document Linux GPU setup, JPEG XR decoder installation, environment variables and troubleshooting. The README records the breaking v1.6.0 hosting change and the Phase 11 changelog requirement remains in the roadmap. Verified against implemented commands and settings.
+  - [x] Document Linux GPU setup, JPEG XR decoder installation, environment variables and troubleshooting. The README records the breaking v2.0.0 hosting change and the Phase 11 changelog requirement remains in the roadmap. Verified against implemented commands and settings.
   - [x] Document and verify relocation from native v1.5.0 Windows/macOS and Linux/container mount path changes. `test/relocate-library.test.js` passed on Node 22 and 24 and the Docker smoke checked the original bytes and migrated public share over HTTP. Fixtures cover retained credentials, favorites, token expiry and cache bytes.
 
 ## Phase 1 — Media cache architecture
@@ -198,20 +198,26 @@ A read-only inspection of the capture backup established the observed PC month-f
 
 ## Phase 6 — Reliable library refresh
 
-- [ ] **6.1 Publish a reliable library revision.**
-  - [ ] Compare a deterministically ordered inventory of paths, physical signatures, logical dates, grouping, and relevant indexed metadata. Detect additions, deletions, same-count renames/replacements, changes to old files, and updates that leave the newest timestamp unchanged.
-- [ ] **6.2 Watch and reconcile filesystem changes.**
-  - [ ] Use debounced, batched watching where supported, bounded stat concurrency, and periodic reconciliation. Treat watch events as hints and settle partially written files before rendering.
-  - [ ] Verify bursts, missed events, watch restart, platforms without reliable recursive watching, and writes during a scan.
-- [ ] **6.3 Schedule renders on discovery.**
-  - [ ] Queue missing output from stable inventory events and setup, path changes, and rescans. Prioritize recent captures, retain bounded configurable concurrency, and avoid duplicate and request-triggered media rendering.
-  - [ ] Verify new captures reach workers promptly and that a capped pass still reaches older work.
-- [ ] **6.4 Distinguish empty, partial, and unavailable storage.**
-  - [ ] Surface clear warnings and retain the last safe view, configuration, favorites, cache, and unexpired share records. Gate destructive cleanup on trustworthy inventory and reconcile after recovery.
-  - [ ] Verify root and game-directory failures, temporary disconnect/reconnect, empty mount fallback and a genuinely empty library. Recheck source authorization and existence before serving any original or derivative.
-- [ ] **6.5 Synchronize the frontend.**
-  - [ ] Keep tab, game, focus, and scroll anchor where practical. Preserve active video playback and the open lightbox. Deduplicate tiles and reconcile loaded pages and counts against one revision.
-  - [ ] Verify refresh while paging, scrolling, playing a clip, viewing a game, and starring a capture, including failure and recovery.
+- [x] **6.1 Publish a reliable library revision.**
+  - [x] Compare a deterministically ordered inventory of paths, physical signatures, logical dates, grouping, and relevant indexed metadata. Detect additions, deletions, same-count renames/replacements, changes to old files, and updates that leave the newest timestamp unchanged.
+- [x] **6.2 Watch and reconcile filesystem changes.**
+  - [x] Use debounced, batched watching where supported, bounded stat concurrency, and periodic reconciliation. Treat watch events as hints and settle partially written files before rendering.
+  - [x] Verify bursts, missed events, watch restart, platforms without reliable recursive watching, and writes during a scan.
+- [x] **6.3 Schedule renders on discovery.**
+  - [x] Queue missing output from stable inventory events and setup, path changes, and rescans. Prioritize recent captures, retain bounded configurable concurrency, and avoid duplicate and request-triggered media rendering.
+  - [x] Verify new captures reach workers promptly and that a capped pass still reaches older work.
+- [x] **6.4 Distinguish empty, partial, and unavailable storage.**
+  - [x] Surface clear warnings and retain the last safe view, configuration, favorites, cache, and unexpired share records. Gate destructive cleanup on trustworthy inventory and reconcile after recovery.
+  - [x] Verify root and game-directory failures, temporary disconnect/reconnect, empty mount fallback and a genuinely empty library. Recheck source authorization and existence before serving any original or derivative.
+- [x] **6.5 Synchronize the frontend.**
+  - [x] Keep tab, game, focus, and scroll anchor where practical. Preserve active video playback and the open lightbox. Deduplicate tiles and reconcile loaded pages and counts against one revision.
+  - [x] Verify refresh while paging, scrolling, playing a clip, viewing a game, and starring a capture, including failure and recovery.
+
+The focused Linux suite passed 4/4 with `node --test test/library-inventory.test.js`. Fixtures exercised debounced watcher bursts, watch restart, polling without events, changing signatures before dispatch, and fencing a scan of an abandoned root. API coverage verified same-mtime replacement, same-count rename, revision-aware pagination, a one-file render cap that reaches older work, storage disconnect and reconnection, a bare replacement mountpoint, and an empty library on the original storage. Favorites, share records, original bytes, and valid cached media survived recovery.
+
+Headless Edge verified scroll anchors, focused tiles, loaded pages and deduplication with a page request in flight. It also verified an open game, continuous lightbox playback, favorite state, and keyboard focus after simulated mount loss and reconnection. A failed API poll preserved the Starred view and a successful poll cleared its warning. A 390 × 844 mobile viewport retained the selected game during refresh.
+
+`npm run verify` passed 53/53 on Linux amd64 with Node 22 and 24 and on emulated ARM64 with Node 24. `sh scripts/docker-smoke.sh stash:phase6-check` passed after sequencing initial rendering behind legacy migration. The packaged test verified reused legacy media, original checksums, persisted state, share relocation, and non-root execution. Network storage failures and replacement mountpoints were simulated with disposable fixtures. Physical NAS testing remains unverified.
 
 ## Phase 7 — Extended media metadata
 
@@ -281,9 +287,9 @@ A read-only inspection of the capture backup established the observed PC month-f
 
 - [ ] **11.1 Update setup and upgrade documentation.**
   - [ ] Update README, roadmap, Linux and Docker setup, environment variables, decoder installation, cache migration and cleanup, and troubleshooting. Document timezone behavior, compatibility, operational limitations, and relocation for users moving from native Windows or macOS.
-- [ ] **11.2 Write the v1.6.0 changelog and prepare versioning.**
+- [ ] **11.2 Write the v2.0.0 changelog and prepare versioning.**
   - [ ] Add a tracked `CHANGELOG.md` release entry and update the ignore rule currently covering it. Include features, fixes, performance results, upgrade behavior, the breaking native hosting change, limitations, and optional dependencies.
-  - [ ] Set application and package version references to `1.6.0` at verified release preparation. Verify the lockfile and `/api/version` agree.
+  - [ ] Verify the application, package manifest, lockfile and `/api/version` agree on `2.0.0` at release preparation.
 - [ ] **11.3 Complete release verification.**
   - [ ] Run checks, tests, doctor, media smoke tests, and CI. Record compatibility and remaining limitations. Review the readiness checklist and obtain explicit approval before committing, pushing or publishing release changes.
 

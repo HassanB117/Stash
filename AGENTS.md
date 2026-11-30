@@ -2,13 +2,13 @@
 
 ## Start here
 
-- Read [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before implementation. Follow the current authorized scope and acceptance criteria. Phases 0 through 4 are complete. Phase 5 is implemented and verified locally. Begin Phase 6 after the user explicitly approves it.
+- Read [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before implementation. Follow the current authorized scope and acceptance criteria. Phases 0 through 5 are complete. Phase 6 is implemented and verified locally. Begin Phase 7 after the user explicitly approves it.
 - Update `ROADMAP.md` immediately after each implemented and verified task. Include the test command, fixture, result, or CI link. Keep child tasks and acceptance checks visible, recalculate progress, and check a parent only when its children and acceptance criteria pass. Document decisions, blockers, skipped coverage, and measured results.
 - Obtain explicit approval before committing, pushing, or publishing release changes. Prepare version references only at the authorized and verified release stage.
 
 ## Project conventions
 
-- Docker is the primary deployment. Support the Linux container and native Linux on x86-64 and ARM64. Native Windows and macOS hosting ends in v1.6.0. Keep Windows/macOS desktop browser and mobile browser behavior, and preserve access through the Linux container on Docker Desktop where it works. Document any specific Docker Desktop test or support commitments. Capture origin, filename recognition and metadata handling are independent of the host OS.
+- Docker is the primary deployment. Support the Linux container and native Linux on x86-64 and ARM64. Native Windows and macOS hosting ends in v2.0.0. Keep Windows/macOS desktop browser and mobile browser behavior, and preserve access through the Linux container on Docker Desktop where it works. Document any specific Docker Desktop test or support commitments. Capture origin, filename recognition and metadata handling are independent of the host OS.
 - Use Node.js 22 or newer and test Node 22 and 24 on Linux. Use CommonJS modules in the backend, Express route conventions, plain HTML/CSS/JavaScript in `public/`, and local JSON state. Preserve Stash's existing visual style, responsive behavior and keyboard access.
 - Keep the single configured capture library and the existing two-level capture layout. Use Linux path semantics for live files and account for legacy paths only where needed to import or read old state safely. Reuse validation, runtime, encoder and browser helpers where they fit. Keep core modules focused and avoid unnecessary dependencies.
 - Keep this release within the roadmap. The app requires no database service, frontend framework, external account, hosted dependency, or telemetry.

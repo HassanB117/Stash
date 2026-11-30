@@ -70,7 +70,7 @@ work without media tools. Generated media and probe-based metadata require them.
 
 ### Hosting compatibility
 
-Starting with v1.6.0, **native Windows and macOS hosting is discontinued**. Windows
+Starting with v2.0.0, **native Windows and macOS hosting is discontinued**. Windows
 and macOS desktop browsers and mobile browsers can still access a running server.
 Docker Desktop may run the Linux container with a shared capture folder. See the
 roadmap for verified combinations, and expect GPU support to depend on the host,
@@ -239,6 +239,24 @@ correction if you rename, replace or relocate its original. For grouped captures
 select an original format in the lightbox to edit that variant's date. The group
 uses the strongest available date, with the PNG breaking ties.
 
+### Library refresh and storage recovery
+
+The gallery updates automatically as captures arrive, move or change. **Refresh**
+requests an immediate rescan. Stash watches the library root and its game folders
+where supported, and reconciles them periodically so missed events can recover.
+New files become eligible for background previews after two observations of the
+same physical signature. A writer that pauses and resumes later will trigger
+another check and invalidate outputs from the earlier file revision.
+
+If storage disconnects or a game folder becomes unreadable, the gallery keeps
+the last available results for that configured library and displays a warning.
+Originals and generated media still need an accessible, authorized original to
+be served. Reconnect the storage or refresh after it returns. A populated root
+that appears empty on a different mount or root identity is treated as offline.
+If the replacement really is an empty library, confirm it by saving the capture
+path again in Settings. The last available inventory is held in memory during
+the running session.
+
 ### JPEG XR viewing
 
 Stash renders JPEG XR thumbnails and full-resolution SDR JPEGs in the background.
@@ -298,7 +316,7 @@ State directories are created with private permissions.
 | **MAX_PASSWORD_LENGTH** | 1024 | Maximum password length |
 | **SESSION_MAX_AGE** | 604800000 | Session lifetime in milliseconds |
 | **ALLOW_INSECURE_SITE_URL** | false | Allow non-local HTTP share URLs |
-| **CAPTURE_CACHE_TTL** | 5000 | Capture scan cache in milliseconds |
+| **CAPTURE_CACHE_TTL** | 30000 | Periodic library reconciliation in milliseconds, minimum 1000 |
 | **FILE_META_CACHE_LIMIT** | 500 | In-memory metadata cache entries |
 | **PREGENERATE_THUMBS** | true | Background thumbnail and preview generation |
 | **PREGENERATE_THUMBS_LIMIT** | unlimited | Files per pregeneration pass |
