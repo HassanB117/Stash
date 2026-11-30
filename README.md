@@ -2,16 +2,39 @@
 
 Stash is a self-hosted gallery for game screenshots and clips. Point it at a folder of captures to browse by date or game, star favorites, and create expiring links. It keeps originals read-only and stores thumbnails, previews, settings, and shares separately.
 
-## Quick start with Docker
+## Install with Docker Compose
 
-You need Docker with Compose and an existing capture folder. From a checkout of this repository:
+You need Docker with Compose and an existing capture folder. Save [docker-compose.yml](docker-compose.yml) in a folder for Stash, then create a `.env` file beside it:
+
+~~~dotenv
+CAPTURES_PATH=/absolute/path/to/captures
+STASH_TAG=latest
+~~~
+
+From that folder, pull and start Stash:
 
 ~~~sh
-CAPTURES_PATH=/absolute/path/to/captures docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose logs stash
 ~~~
 
-Open [http://localhost:7117](http://localhost:7117), enter the setup token printed in the logs, and set the library path to **`/captures`**. Compose mounts your host folder there read-only and keeps app state in the `stash-data` volume. Put `CAPTURES_PATH` in a local `.env` file if you want Compose to remember it.
+Open [http://localhost:7117](http://localhost:7117), enter the setup token printed in the logs, and set the library path to **`/captures`**. Compose mounts your host folder there read-only and keeps app state in the `stash-data` volume.
+
+Compose uses `ghcr.io/hassanb117/stash`. The registry serves the matching Linux amd64 or arm64 image. Until the first image is published, [build from the checkout](#development). For a private package, sign in with `docker login ghcr.io` using credentials with package read access.
+
+### Update an existing Docker install
+
+If your Compose file still builds Stash locally, replace the service's `build: .` entry with `image: ghcr.io/hassanb117/stash:${STASH_TAG:-latest}`. Keep your existing mounts and settings. Run these commands from the same Compose project, using the same GPU overrides if applicable:
+
+~~~sh
+docker compose pull
+docker compose up -d
+~~~
+
+`latest` follows the latest stable GitHub release once its image has passed CI and published. Set `STASH_TAG=2.0.0` in `.env` to stay on a specific version. To upgrade a pinned install, change the tag to a published version and run both commands again. Back up the state volume before upgrading.
+
+## Capture library
 
 Stash reads one library with each game's files directly inside its folder:
 
@@ -32,6 +55,7 @@ The gallery opens while background workers build media. Settings → Background 
 | --- | --- | --- |
 | `CAPTURES_PATH` | `./captures` | Host folder mounted at `/captures` by Compose |
 | `STASH_PORT` | `7117` | Host port published by Compose |
+| `STASH_TAG` | `latest` | Published image tag. Use a version such as `2.0.0` to pin an install. |
 | `PUID`, `PGID` | `1000`, `1000` | Container runtime user and group. Set them to IDs with access to your captures. |
 | `SESSION_COOKIE_SECURE` | `auto` in Compose | Secure cookie behavior. Keep enabled for HTTPS deployments. |
 | `TRUST_PROXY` | `false` | Configure only for a trusted reverse proxy. |
@@ -71,6 +95,12 @@ docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d
 ## Development
 
 Use Linux or a Linux container and a disposable state directory for development and diagnostics.
+
+To build the checkout instead of pulling a release image, use the build override:
+
+~~~sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+~~~
 
 ~~~sh
 npm ci

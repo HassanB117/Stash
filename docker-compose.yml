@@ -1,6 +1,6 @@
 services:
   stash:
-    build: .
+    image: ghcr.io/hassanb117/stash:${STASH_TAG:-latest}
     container_name: stash
     ports:
       - "${STASH_PORT:-7117}:7117"

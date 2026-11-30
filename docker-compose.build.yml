@@ -1,0 +1,5 @@
+services:
+  stash:
+    image: stash:local
+    build: .
+    pull_policy: never
