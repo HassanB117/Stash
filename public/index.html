@@ -4,113 +4,145 @@
 <meta charset="UTF-8">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>stash</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@400;500;600;700&display=swap">
+<title>Stash</title>
 <link rel="stylesheet" href="/style.css?v=background-tasks">
+<link rel="stylesheet" href="/library-tokens.css">
+<link rel="stylesheet" href="/library.css?v=2">
+<script data-library src="/library-shell.js?v=2"></script>
+<link rel="stylesheet" href="/collections.css">
+<link rel="stylesheet" href="/system.css">
 </head>
-<body class="app-shell">
-
-  <!-- ── Topbar ─────────────────────────────────────────────────────── -->
-  <header class="topbar">
-    <div class="topbar-brand">
-      <div class="topbar-logo">STASH</div>
-      <div class="topbar-info">
-        <div class="title" id="hello">captures</div>
-        <div class="subtitle" id="folderLabel"></div>
+<body class="library-app">
+  <a class="skip-library" href="#workspace">Skip to library</a>
+  <div id="desktopNav">
+    <aside id="libraryNav" class="library-sidebar" aria-label="Stash navigation">
+      <div class="sidebar-scroll">
+        <div class="sidebar-top">
+          <div class="brand"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span><span class="brand-name">Stash</span></div>
+          <button type="button" id="sidebarToggle" class="chrome-control" aria-label="Collapse sidebar" title="Collapse sidebar" aria-controls="libraryNav" aria-expanded="true"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#PanelLeftClose"></use></svg></button>
+        </div>
+        <nav class="sidebar-group" aria-label="Library">
+          <p class="sidebar-label">Library</p>
+          <button id="tabRecent" class="sidebar-item" type="button" aria-current="page" title="Recent" aria-label="Recent"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Clock3"></use></svg><span>Recent</span></button>
+          <button id="tabGames" class="sidebar-item" type="button" title="Games" aria-label="Games"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Gamepad2"></use></svg><span>Games</span></button>
+          <button id="tabStarred" class="sidebar-item" type="button" title="Starred" aria-label="Starred"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg><span>Starred</span></button>
+        </nav>
+        <nav class="sidebar-group sidebar-games" id="recentGames" aria-label="Recently captured games" hidden>
+          <p class="sidebar-label">Recently captured</p>
+          <div class="sidebar-group" id="recentGameLinks"></div>
+        </nav>
       </div>
-    </div>
-
-    <div class="topbar-tabs" role="tablist" aria-label="Capture sections">
-      <button class="tab-btn active" id="tabRecent" type="button" role="tab" aria-selected="true" aria-controls="panelRecent">
-        RECENT <span class="tab-count" id="recentCount">0</span>
-      </button>
-      <button class="tab-btn" id="tabGames" type="button" role="tab" aria-selected="false" aria-controls="panelGames">
-        GAMES <span class="tab-count" id="gamesCount">0</span>
-      </button>
-      <button class="tab-btn" id="tabStarred" type="button" role="tab" aria-selected="false" aria-controls="panelStarred">
-        STARRED <span class="tab-count" id="starredCount">0</span>
-      </button>
-    </div>
-
-    <div class="topbar-actions">
-      <div class="status-live" aria-live="polite">
-        <div class="status-dot"></div>
-        <span id="syncStatus">LIVE</span>
+      <div class="sidebar-bottom sidebar-group">
+        <button id="tasksLink" class="sidebar-item" type="button" title="Background tasks" aria-label="Background tasks"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Activity"></use></svg><span>Background tasks</span></button>
+        <button id="settingsBtn" class="sidebar-item" type="button" title="Settings" aria-label="Settings"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Settings2"></use></svg><span>Settings</span></button>
+        <button id="logoutBtn" class="sidebar-item" type="button" title="Log out" aria-label="Log out"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#LogOut"></use></svg><span>Log out</span></button>
       </div>
-      <button type="button" class="ghost" id="refreshBtn" aria-label="Refresh captures" title="Refresh captures"><span class="btn-icon" aria-hidden="true">↻</span><span class="btn-label">REFRESH</span></button>
-      <button type="button" class="ghost" id="settingsBtn" aria-label="Open settings" title="Settings"><span class="btn-icon" aria-hidden="true">⚙</span><span class="btn-label">SETTINGS</span></button>
-      <button type="button" class="ghost" id="logoutBtn" aria-label="Log out" title="Log out"><span class="btn-icon" aria-hidden="true">⏻</span><span class="btn-label">LOGOUT</span></button>
-    </div>
-  </header>
-  <p id="libraryWarning" class="library-warning" role="status" hidden></p>
-
-  <!-- ── RECENT tab panel ───────────────────────────────────────────── -->
-  <div class="tab-panel active" id="panelRecent" role="tabpanel" aria-labelledby="tabRecent">
-    <main class="grid" id="grid" aria-live="polite"></main>
-    <div class="recent-footer">
-      <button type="button" class="ghost" id="recentMoreBtn">LOAD MORE</button>
-      <div class="recent-count" id="recentShownCount" aria-live="polite"></div>
-    </div>
+    </aside>
   </div>
+  <dialog id="navDrawer" aria-label="Library navigation"></dialog>
+  <main id="workspace" tabindex="-1">
+    <header class="library-bar">
+      <div class="bar-location">
+        <button type="button" id="menuButton" class="chrome-control" aria-label="Open navigation" title="Open navigation" aria-haspopup="dialog" aria-controls="navDrawer" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Menu"></use></svg></button>
+        <span class="brand-mark mobile-mark" role="img" aria-label="Stash"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span>
+        <span class="breadcrumb">Library <svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronRight"></use></svg> <strong id="activeSection">Recent</strong></span>
+      </div>
+      <div class="bar-actions">
+        <label class="capture-search"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Search"></use></svg><input type="search" id="recentSearch" placeholder="Search captures" aria-label="Search loaded captures" autocomplete="off"><kbd aria-hidden="true">Ctrl K</kbd></label>
+        <button type="button" id="themeButton" class="chrome-control" aria-label="Switch to light theme" title="Switch to light theme"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Sun"></use></svg></button>
+        <button type="button" id="refreshBtn" class="chrome-control" aria-label="Refresh captures" title="Refresh captures"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg></button>
+        <span class="sr-only" id="syncStatus" role="status"></span>
+      </div>
+    </header>
+    <p id="libraryWarning" class="library-warning" role="status" hidden></p>
+    <div class="tab-panel active" id="panelRecent" role="region" aria-labelledby="recentHeading">
+      <div class="view-head"><h1 id="recentHeading">Recent captures</h1><span id="recentSummary" role="status"></span><select id="monthPicker" aria-label="Jump to month" hidden></select></div>
+      <div class="gallery-toolbar">
+        <div id="mediaFilter" class="segments" role="group" aria-label="Capture type">
+          <button type="button" data-type="all" aria-pressed="true">All captures</button>
+          <button type="button" data-type="image" aria-pressed="false">Screenshots</button>
+          <button type="button" data-type="video" aria-pressed="false">Videos</button>
+        </div>
+        <label class="density-control"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Grid2X2"></use></svg><select id="galleryDensity" aria-label="Gallery density"><option value="compact">Compact</option><option value="comfortable" selected>Comfortable</option><option value="large">Large</option></select></label>
+      </div>
+      <div id="recentScroll" class="media-scroll">
+        <div class="timeline-layout">
+          <div id="grid">
+            <div class="timeline-loading" role="status" aria-label="Loading captures">
+              <span class="skeleton-date"></span>
+              <div class="capture-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+          </div>
+          <nav id="monthIndex" class="month-index" aria-label="Jump to month"></nav>
+        </div>
+        <div class="gallery-footer">
+          <button type="button" class="brand-button" id="recentMoreBtn" hidden>Load more</button>
+          <span id="recentShownCount" role="status"></span>
+        </div>
+      </div>
+    </div>
 
   <!-- ── STARRED tab panel ─────────────────────────────────────────── -->
-  <div class="tab-panel" id="panelStarred" role="tabpanel" aria-labelledby="tabStarred" hidden>
-    <main class="grid" id="starredGrid" aria-live="polite"></main>
+  <div class="tab-panel" id="panelStarred" role="region" aria-labelledby="tabStarred" hidden>
+    <div class="view-head"><h1>Starred</h1></div><section tabindex="-1" class="media-scroll" id="starredGrid" aria-live="polite"></section>
   </div>
 
   <!-- ── GAMES tab panel ───────────────────────────────────────────── -->
-  <div class="tab-panel" id="panelGames" role="tabpanel" aria-labelledby="tabGames" hidden>
+  <div class="tab-panel" id="panelGames" role="region" aria-labelledby="tabGames" hidden>
 
     <!-- Game library view -->
     <div id="gamesLibrary" class="panel-stack">
-      <div class="games-header">
+      <div class="view-head"><h1>Games</h1><span id="gamesCountLabel" role="status"></span></div><div class="games-header">
         <div class="games-search-wrap">
           <span class="games-search-icon" aria-hidden="true">⌕</span>
           <input type="text" class="games-search" id="gamesSearch" placeholder="search games..." autocomplete="off" spellcheck="false" aria-label="Search games">
         </div>
         <div class="platform-pills" id="platformPills" aria-label="Platform filters" hidden></div>
-        <div class="games-count" id="gamesCountLabel" aria-live="polite"></div>
+
       </div>
-      <div class="games-grid-wrap" id="gamesGrid"></div>
+      <div class="game-shelf" id="gamesGrid"></div>
     </div>
 
     <!-- Game drill-down view (hidden until a game is selected) -->
     <div id="gameDrilldown" class="panel-stack" hidden>
       <div class="drilldown-bar">
-        <button type="button" class="drilldown-back" id="backToGames">← GAMES</button>
+        <button type="button" class="drilldown-back" id="backToGames">← All games</button>
         <div class="drilldown-sep"></div>
         <div class="drilldown-title" id="drilldownTitle"></div>
         <div class="drilldown-count" id="drilldownCount" aria-live="polite"></div>
       </div>
-      <main class="grid" id="drilldownGrid" aria-live="polite"></main>
+      <section tabindex="-1" class="media-scroll" id="drilldownGrid" aria-live="polite"></section>
     </div>
 
   </div>
 
+  </main>
+
   <!-- ── Lightbox ──────────────────────────────────────────────────── -->
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Capture viewer" aria-hidden="true">
-    <div class="lb-controls">
-      <button type="button" class="lb-star" id="lbStar" aria-label="Star capture">☆ STAR</button>
-      <button type="button" class="lb-share" id="lbShare" aria-label="Create share link">⤴ SHARE</button>
+    <div class="viewer-dialog">
+      <div class="viewer-head"><h2 id="lbName"></h2><button type="button" class="lb-close" id="lbClose" aria-label="Close viewer">×</button></div>
+      <div class="lb-content" id="lbContent"></div>
+      <div class="viewer-toolbar"><div class="viewer-nav">
+        <button type="button" class="lb-nav lb-prev" id="lbPrev" aria-label="Previous capture" hidden><svg class="lb-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="15 5 8 12 15 19"></polyline></svg></button>
+    <button type="button" class="lb-nav lb-next" id="lbNext" aria-label="Next capture" hidden><svg class="lb-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="9 5 16 12 9 19"></polyline></svg></button>
+      </div>
+      <div class="lb-controls">
+      <button type="button" class="lb-star" id="lbStar" aria-label="Star capture"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg></button>
+      <button type="button" class="lb-share" id="lbShare" aria-label="Create share link">Share</button>
       <select class="lb-variant" id="lbVariant" aria-label="Capture format" hidden>
         <option value="png">SDR PNG</option>
         <option value="jpegXr">JPEG XR</option>
       </select>
-      <a class="lb-share jpeg-xr-download" id="lbDownload" aria-label="Download original capture" hidden>DOWNLOAD ORIGINAL</a>
-      <button type="button" class="lb-close" id="lbClose" aria-label="Close viewer">×</button>
+      <a class="lb-share jpeg-xr-download" id="lbDownload" aria-label="Download original capture" hidden>Download original</a>
     </div>
-    <button type="button" class="lb-nav lb-prev" id="lbPrev" aria-label="Previous capture" hidden><svg class="lb-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="15 5 8 12 15 19"></polyline></svg></button>
-    <button type="button" class="lb-nav lb-next" id="lbNext" aria-label="Next capture" hidden><svg class="lb-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="9 5 16 12 9 19"></polyline></svg></button>
-    <div class="lb-content" id="lbContent"></div>
+</div>
     <div class="lb-meta" id="lbMeta" hidden>
       <span class="lb-meta-game" id="lbGame"></span>
       <div class="lb-meta-sep"></div>
       <span class="lb-meta-platform" id="lbPlatform" hidden></span>
       <div class="lb-meta-sep" id="lbPlatformSep" hidden></div>
-      <span class="lb-meta-name" id="lbName"></span>
-      <div class="lb-meta-sep"></div>
+
       <button type="button" class="lb-meta-date capture-date-button" id="lbDate" aria-label="Inspect or edit capture date"></button>
       <div class="lb-meta-sep" id="lbMetaSep2" hidden></div>
       <span class="lb-meta-detail" id="lbDetail" hidden></span>
@@ -118,6 +150,7 @@
         <summary>Details</summary>
         <div class="lb-technical-panel"><p id="lbTechnicalStatus" role="status"></p><dl id="lbTechnicalFields"></dl></div>
       </details>
+    </div>
     </div>
   </div>
 
@@ -158,11 +191,15 @@
   <!-- ── Settings modal ────────────────────────────────────────────── -->
   <div class="modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle" aria-hidden="true">
     <div class="modal-card modal-card-wide" role="document">
-      <div class="modal-title" id="settingsModalTitle">SYSTEM CONFIG</div>
-      <div class="modal-sub">// SETTINGS</div>
+      <header class="system-head"><h2 id="settingsModalTitle">Settings</h2><button type="button" class="ghost" id="settingsClose">Close</button></header>
+      <nav class="system-tabs" aria-label="System screens"><button type="button" id="settingsView">Settings</button><button type="button" id="tasksView">Background tasks</button></nav>
 
       <div class="settings-section">
-        <label for="folderInput">// CAPTURE PATH</label>
+        <label for="themeMode">Appearance</label>
+        <select id="themeMode"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </div>
+      <div class="settings-section">
+        <label for="folderInput">Capture folder</label>
         <input type="text" id="folderInput" spellcheck="false" autocomplete="off">
         <div class="modal-actions">
           <button type="button" id="saveFolderBtn">UPDATE</button>
@@ -177,7 +214,7 @@
       </div>
 
       <div class="settings-section">
-        <label for="captureTimezone">CAPTURE TIMEZONE</label>
+        <label for="captureTimezone">Capture timezone</label>
         <input type="text" id="captureTimezone" maxlength="120" placeholder="Europe/Paris" spellcheck="false" autocomplete="off" aria-describedby="captureTimezoneHint">
         <div class="settings-msg" id="captureTimezoneHint">Use the timezone recorded in your local capture clocks. Leave blank to skip dates with no timezone.</div>
         <div class="modal-actions"><button type="button" id="saveCaptureTimezone">SAVE</button></div>
@@ -185,7 +222,7 @@
       </div>
 
       <div class="settings-section">
-        <label for="siteUrlInput">// PUBLIC SITE URL</label>
+        <label for="siteUrlInput">Public share URL</label>
         <input type="text" id="siteUrlInput" spellcheck="false" autocomplete="off" placeholder="https://stash.example.com">
         <div class="modal-actions">
           <button type="button" id="saveSiteUrlBtn">UPDATE</button>
@@ -194,9 +231,9 @@
       </div>
 
       <div class="settings-section">
-        <label>// CHANGE PASSWORD</label>
-        <input type="password" id="currentPass" placeholder="current password" autocomplete="current-password">
-        <input type="password" id="newPass" placeholder="new password (8+ chars)" autocomplete="new-password">
+        <label>Change password</label>
+        <input type="password" aria-label="Current password" id="currentPass" placeholder="current password" autocomplete="current-password">
+        <input type="password" aria-label="New password" id="newPass" placeholder="new password (8+ chars)" autocomplete="new-password">
         <div class="modal-actions">
           <button type="button" id="savePassBtn">CHANGE</button>
         </div>
@@ -204,7 +241,7 @@
       </div>
 
       <div class="settings-section">
-        <label>// RENDER MODE</label>
+        <label>Rendering</label>
         <div class="render-mode-options" id="renderModeOptions">
           <label class="render-mode-option">
             <input type="radio" name="settingsRenderMode" value="software">
@@ -221,7 +258,7 @@
             </div>
           </label>
         </div>
-        <label for="hardwareDeviceSelect">// HARDWARE DEVICE</label>
+        <label for="hardwareDeviceSelect">Hardware device</label>
         <select id="hardwareDeviceSelect">
           <option value="auto">Auto</option>
         </select>
@@ -231,8 +268,8 @@
         <div class="settings-msg" id="renderMsg" aria-live="polite"></div>
       </div>
 
-      <section class="settings-section" aria-labelledby="backgroundTasksTitle">
-        <h2 class="section-label" id="backgroundTasksTitle">BACKGROUND TASKS</h2>
+      <section class="settings-section task-section" aria-labelledby="backgroundTasksTitle">
+        <h2 class="section-label" id="backgroundTasksTitle" tabindex="-1">Background tasks</h2>
         <div class="settings-msg" id="scanStatus">Loading background tasks…</div>
         <progress id="scanProgress" aria-label="Library scan in progress" hidden></progress>
         <div class="settings-msg" id="mediaWorkerStatus"></div>
@@ -260,8 +297,8 @@
         <div class="settings-msg" id="taskActionMsg" role="status"></div>
       </section>
 
-      <div class="settings-section">
-        <label for="cacheCategory">// GENERATED MEDIA CACHE</label>
+      <div class="settings-section task-section">
+        <label for="cacheCategory">Generated media cache</label>
         <select id="cacheCategory">
           <option value="thumbnail">Thumbnails</option>
           <option value="preview">Video previews</option>
@@ -275,7 +312,7 @@
         <div class="settings-msg" id="cacheMsg" aria-live="polite"></div>
       </div>
 
-      <section class="settings-section" aria-label="Media diagnostics">
+      <section class="settings-section task-section" aria-label="Media diagnostics">
         <details>
           <summary>Media diagnostics</summary>
           <ul class="settings-msg task-list">
@@ -290,7 +327,7 @@
       </section>
 
       <div class="settings-section">
-        <label>// SECURITY</label>
+        <label>Security</label>
         <div id="securityEnvNotice" class="settings-msg" style="display:none" aria-live="polite"></div>
 
         <label for="trustProxySelect" class="stacked-label">trust proxy</label>
@@ -299,7 +336,7 @@
           <option value="on">On — trust any proxy</option>
           <option value="hops">Hops — trust N proxies</option>
         </select>
-        <input type="number" id="trustProxyHops" min="1" max="9" step="1" value="1" class="compact-number" style="display:none;">
+        <input type="number" aria-label="Trusted proxy hops" id="trustProxyHops" min="1" max="9" step="1" value="1" class="compact-number" style="display:none;">
 
         <label for="cookieSecureSelect" class="stacked-label">cookie secure</label>
         <select id="cookieSecureSelect">
@@ -314,34 +351,14 @@
         <div class="settings-msg" id="securityMsg" aria-live="polite"></div>
       </div>
 
-      <div class="modal-actions modal-actions-footer">
-        <button type="button" class="ghost" id="settingsClose">CLOSE</button>
-      </div>
+
       <div class="modal-version">STASH <span data-app-version></span></div>
     </div>
   </div>
 
-  <!-- Mobile bottom tab bar (hidden on desktop via CSS) -->
-  <nav class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="Capture sections">
-    <button class="mobile-tab active" id="mTabRecent" type="button" role="tab" aria-selected="true" aria-controls="panelRecent">
-      <span class="mobile-tab-icon">⊞</span>
-      <span class="mobile-tab-label">RECENT</span>
-      <span class="mobile-tab-badge" id="mBadgeRecent"></span>
-    </button>
-    <button class="mobile-tab" id="mTabGames" type="button" role="tab" aria-selected="false" aria-controls="panelGames">
-      <span class="mobile-tab-icon">◈</span>
-      <span class="mobile-tab-label">GAMES</span>
-      <span class="mobile-tab-badge" id="mBadgeGames"></span>
-    </button>
-    <button class="mobile-tab" id="mTabStarred" type="button" role="tab" aria-selected="false" aria-controls="panelStarred">
-      <span class="mobile-tab-icon">★</span>
-      <span class="mobile-tab-label">STARRED</span>
-      <span class="mobile-tab-badge" id="mBadgeStarred"></span>
-    </button>
-  </nav>
-
   <script src="/common.js?v=jpeg-xr-3"></script>
   <script src="/tasks.js"></script>
-  <script src="/app.js?v=background-tasks"></script>
+  <script src="/timeline.js?v=2"></script>
+  <script src="/app.js?v=library-run3"></script>
 </body>
 </html>

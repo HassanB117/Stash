@@ -5,30 +5,23 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>setup · stash</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/style.css?v=ui-grid-fix-20260513">
+<link rel="stylesheet" href="/library-tokens.css">
+<link rel="stylesheet" href="/library.css?v=3">
+<link rel="stylesheet" href="/system.css">
+<script src="/library-shell.js?v=3"></script>
 </head>
-<body class="centered auth-page">
-
-  <div class="brand-block">
-    <div class="brand-title">STASH</div>
-    <div class="brand-subtitle">INITIAL CONFIGURATION</div>
-  </div>
-
-  <div class="wizard" aria-label="Initial configuration wizard">
+<body class="system-page"><main class="system-sheet setup-sheet"><span class="system-brand"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span>Stash</span><h1>Set up Stash</h1>  <div class="wizard">
 
     <div class="steps">
-      <div class="step active current" data-step="1" aria-current="step">01 · ACCOUNT</div>
-      <div class="step" data-step="2">02 · FOLDER</div>
-      <div class="step" data-step="3">03 · RENDER</div>
-      <div class="step" data-step="4">04 · DONE</div>
+      <div class="step active current" data-step="1" aria-current="step">Account</div>
+      <div class="step" data-step="2">Folder</div>
+      <div class="step" data-step="3">Rendering</div>
+      <div class="step" data-step="4">Done</div>
     </div>
 
     <!-- Step 1: Account -->
     <div class="step-panel active" id="panel-1">
-      <div class="form-kicker">// CREATE ACCOUNT</div>
+      <div class="step-title">Create your account</div>
       <div class="field">
         <label for="username">username</label>
         <input type="text" id="username" autocomplete="username" placeholder="e.g. player_one">
@@ -47,28 +40,28 @@
         <div class="hint">required unless REQUIRE_SETUP_TOKEN=false.</div>
       </div>
       <div class="error" id="error-1" aria-live="polite"></div>
-      <button type="button" class="primary" id="next-1">NEXT →</button>
+      <button type="button" class="brand-button" id="next-1">Continue</button>
     </div>
 
     <!-- Step 2: Folder -->
     <div class="step-panel" id="panel-2">
-      <div class="form-kicker">// SET CAPTURE PATH</div>
+      <div class="step-title">Choose your capture folder</div>
       <div class="field">
         <label for="folderPath">captures folder path</label>
         <input type="text" id="folderPath" placeholder="full path on the Stash server" spellcheck="false" autocomplete="off">
-        <div class="hint">examples: /captures, /home/alex/Videos/Captures, C:\Users\Alex\Videos\Captures.<br>each subfolder = one game in your archive.</div>
+        <div class="hint">Use /captures in Docker, or the absolute library path on Linux. Each subfolder represents one game.</div>
       </div>
       <div class="folder-status" id="folderStatus" aria-live="polite"></div>
       <div class="error" id="error-2" aria-live="polite"></div>
       <div class="actions">
-        <button type="button" class="ghost" id="back-2">← BACK</button>
-        <button type="button" class="primary" id="next-2">NEXT →</button>
+        <button type="button" class="ghost" id="back-2">Back</button>
+        <button type="button" class="brand-button" id="next-2">Continue</button>
       </div>
     </div>
 
     <!-- Step 3: Render mode -->
     <div class="step-panel" id="panel-3">
-      <div class="form-kicker">// PICK RENDER ENGINE</div>
+      <div class="step-title">Choose a render engine</div>
       <div class="field">
         <label>thumbnail & preview rendering</label>
         <div class="folder-status" id="renderProbeStatus" aria-live="polite">CHECKING SERVER CAPABILITIES...</div>
@@ -98,21 +91,22 @@
       </div>
       <div class="error" id="error-3" aria-live="polite"></div>
       <div class="actions">
-        <button type="button" class="ghost" id="back-3">← BACK</button>
-        <button type="button" class="primary" id="next-3">INITIALIZE →</button>
+        <button type="button" class="ghost" id="back-3">Back</button>
+        <button type="button" class="brand-button" id="next-3">Finish setup</button>
       </div>
     </div>
 
     <!-- Step 4: Done -->
     <div class="step-panel" id="panel-4">
       <div class="success-icon">✓</div>
-      <div class="success-msg">SYSTEM READY</div>
-      <div class="success-sub">archive initialized</div>
-      <button type="button" class="primary" id="goLogin">ENTER ARCHIVE →</button>
+      <div class="success-msg">Your library is ready</div>
+      <div class="success-sub"></div>
+      <button type="button" class="brand-button" id="goLogin">Continue to sign in</button>
     </div>
 
   </div>
 
+</main>
   <script src="/common.js"></script>
   <script src="/setup.js"></script>
 </body>

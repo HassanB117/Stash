@@ -8,7 +8,7 @@
   const statusLabel = $('statusLabel');
 
   function showMessage(text) {
-    loading.textContent = '// ' + text;
+    loading.textContent = text;
     loading.hidden = false;
     card.hidden = true;
     statusLabel.textContent = 'ERROR';
@@ -17,7 +17,7 @@
   try {
     const res = await fetch('/s/' + token + '/meta');
     if (!res.ok) {
-      showMessage('LINK EXPIRED OR NOT FOUND');
+      showMessage('This link has expired or no longer exists.');
       return;
     }
 
@@ -27,13 +27,10 @@
     $('shareDownload').href = src;
     $('shareDownload').download = meta.name;
     const expires = new Date(meta.expiresAt);
-    const now = new Date();
-    const diffHours = Math.max(0, Math.round((expires - now) / (1000 * 60 * 60)));
-
     // Update Meta
     $('filename').textContent = meta.name;
-    $('fileType').textContent = (meta.type === 'video' ? 'VIDEO CLIP' : 'IMAGE CAPTURE') + ' · ' + meta.name.split('.').pop().toUpperCase();
-    $('expiry').textContent = '// EXPIRES IN ' + diffHours + ' HOURS (' + expires.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')';
+    $('fileType').textContent = (meta.type === 'video' ? 'Video' : 'Screenshot') + ' · ' + meta.name.split('.').pop().toUpperCase();
+    $('expiry').textContent = 'Expires ' + expires.toLocaleString();
     statusLabel.textContent = 'READY TO VIEW';
 
     // Insert Media
@@ -57,6 +54,6 @@
 
   } catch (err) {
     console.error(err);
-    showMessage('FAILED TO LOAD DATA');
+    showMessage('Could not load this capture. Reload to try again.');
   }
 })();

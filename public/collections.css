@@ -1,0 +1,78 @@
+/* Collection surfaces share the library palette and the viewer keeps a neutral media stage. */
+#panelGames, #panelStarred, .shared-view, #lightbox, #shareModal, #dateModal {
+  --bg: var(--color-background-full);
+  --text: var(--color-text-primary);
+  --text-muted: var(--color-text-secondary);
+  --text-dim: var(--color-text-secondary);
+  --accent: var(--color-stash-active-text);
+  --border: var(--color-stash-border);
+  --focus: var(--color-border-focus-ring);
+  --mono: var(--font-inter);
+  --display: var(--font-inter);
+  font-family: var(--font-inter);
+  color: var(--text);
+  color-scheme: inherit;
+}
+#panelGames, #panelStarred, .shared-view { background: var(--bg); }
+.game-shelf { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(148px,100%),1fr)); align-content: start; gap: 20px 12px; overflow: auto; padding: 12px var(--stash-page-inset) 24px; }
+.game-cover { display: grid; align-content: start; gap: 3px; min-width: 0; text-align: start; text-transform: none; letter-spacing: normal; border-radius: var(--stash-media-radius); font: inherit; }
+.cover-art { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2/3; border-radius: inherit; background: var(--color-stash-surface); overflow: hidden; margin-bottom: 5px; }
+.cover-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform var(--stash-duration); }
+.game-cover:hover img { transform: scale(1.025); }
+.game-cover strong { font-size: .9rem; overflow-wrap: anywhere; }
+.game-cover small, .share-caption { color: var(--color-text-secondary); }
+#gamesLibrary .games-header, .drilldown-bar { padding: 0 var(--stash-page-inset) 12px; background: transparent; }
+#gamesLibrary input, #panelGames .platform-pill, #panelGames .drilldown-back { font: inherit; font-size: .8125rem; letter-spacing: normal; text-transform: none; color: var(--text); background: var(--color-stash-surface); border: 1px solid var(--border); border-radius: var(--stash-control-radius); clip-path: none; }
+#panelGames .platform-pill, #panelGames .drilldown-back { padding: 5px 9px; }
+#panelGames .platform-pill[aria-pressed=true] { color: var(--accent); background: var(--color-stash-active-fill); }
+.drilldown-bar { padding-top: 18px; flex-wrap: wrap; }
+#drilldownTitle { color: var(--text); font: 620 1.4rem var(--font-inter); }
+#panelGames button:focus-visible, #panelStarred button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#lightbox { background: var(--color-stash-modal-scrim); }
+#lightbox .lb-meta, #lightbox .lb-technical-panel, :is(#shareModal,#dateModal) .modal-card {
+  background: var(--color-stash-elevated); color: var(--text); border: 1px solid var(--border); border-radius: var(--stash-control-radius); clip-path: none; box-shadow: var(--stash-sidebar-shadow);
+}
+#lightbox :is(.lb-controls button,.lb-controls a,.lb-variant,.lb-nav), :is(#shareModal,#dateModal) :is(button,input) {
+  color: var(--text); border: 1px solid var(--border); border-radius: var(--stash-control-radius); background: var(--color-stash-elevated); text-transform: none; font-family: inherit; letter-spacing: normal; clip-path: none;
+}
+#lightbox #lbStar.starred { color: var(--accent); background: var(--color-stash-active-fill); }
+#lightbox #lbName { color: var(--text); font-weight: 600; text-transform: none; }
+#lightbox .lb-controls { flex-wrap: wrap; }
+#lightbox #lbDownload { display: inline-flex; align-items: center; padding: 6px 10px; }
+#lightbox .lb-meta { letter-spacing: normal; text-transform: none; }
+#lightbox .lb-content > img, .shared-media > img { border: none; border-radius: var(--stash-media-radius); }
+.shared-view::after { content: none; }
+.shared-header, .shared-main, .shared-empty { max-width: 1100px; margin: auto; padding: 20px var(--stash-page-inset); }
+.shared-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); color: var(--text-muted); }
+.shared-view h1 { font-size: clamp(1.4rem,3vw,2rem); overflow-wrap: anywhere; letter-spacing: -.035em; }
+.shared-media { display: grid; place-items: center; margin-block: 16px; background: var(--color-stash-media-stage); border-radius: var(--stash-control-radius); overflow: hidden; }
+.shared-media > img, .shared-media video { max-width: 100%; max-height: 70dvh; object-fit: contain; }
+.shared-view .brand-button { display: inline-block; text-decoration: none; }
+.shared-empty { display: grid; gap: 10px; padding-top: 18vh; }
+@media(max-width:700px) {
+ .game-shelf { grid-template-columns: repeat(auto-fill,minmax(min(120px,100%),1fr)); }
+ #lightbox .lb-controls { background: var(--color-stash-surface); }
+}
+
+#lightbox.open { display: grid; place-items: center; padding: 12px; }
+.viewer-dialog { width: min(920px,100%); max-height: calc(100dvh - 24px); overflow: auto; padding: clamp(12px,2vw,22px); background: var(--color-stash-elevated); border: 1px solid var(--border); border-radius: var(--stash-sidebar-radius); box-shadow: var(--stash-sidebar-shadow); }
+.viewer-head, .viewer-toolbar, .viewer-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.viewer-head { margin-bottom: 12px; }
+.viewer-head h2 { margin: 0; font: 620 clamp(1rem,2vw,1.4rem) var(--font-inter); overflow-wrap: anywhere; }
+.viewer-toolbar { margin-top: 10px; flex-wrap: wrap; }
+#lightbox .lb-controls, #lightbox .lb-nav, #lightbox .lb-meta { position: static; transform: none; margin: 0; width: auto; max-width: 100%; padding: 0; background: transparent; border: none; backdrop-filter: none; box-shadow: none; }
+#lightbox .lb-nav, #lightbox .lb-close { border-radius: 8px; width: 34px; height: 34px; background: var(--color-stash-surface); color: var(--text); clip-path: none; border: 0; flex: none; }
+#lightbox .lb-content { display: grid; place-items: center; min-height: 120px; border-radius: var(--stash-media-radius); overflow: hidden; background: var(--color-stash-media-stage); }
+#lightbox .lb-content > img, #lightbox .vplayer:not(:fullscreen) video { width: 100%; height: auto; max-height: 59dvh; object-fit: contain; }
+#lightbox .vplayer:not(:fullscreen) { width: 100%; height: auto; border: none; }
+#lightbox .lb-meta { position: relative; inset: auto; justify-content: start; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: .8rem; }
+#lightbox .lb-controls #lbShare { background: var(--gradient-button-primary); color: var(--color-stash-media-ink); box-shadow: var(--brand-button-shadow); }
+#lightbox .lb-controls #lbShare:hover { background: var(--gradient-button-primary-hover); }
+#panelGames #platformPills button { padding: 5px 9px; }
+
+#lightbox .lb-controls { justify-content: flex-end; align-items: center; gap: 6px; }
+#lightbox .lb-variant { width: auto; padding: 6px; font-size: .8rem; }
+#lightbox #lbStar { display: grid; place-items: center; padding: 6px; width: 34px; }
+#lightbox #lbStar[aria-pressed=true] svg { fill: currentColor; }
+#lightbox #lbTechnical[open] { flex-basis: 100%; }
+#lightbox .lb-technical-panel { position: static; transform: none; width: 100%; max-height: 28dvh; margin-top: 6px; box-shadow: none; }

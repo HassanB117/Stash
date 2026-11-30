@@ -5,28 +5,21 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>stash</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/style.css?v=ui-grid-fix-20260513">
+<link rel="stylesheet" href="/library-tokens.css">
+<link rel="stylesheet" href="/library.css?v=3">
+<link rel="stylesheet" href="/system.css">
+<script src="/library-shell.js?v=3"></script>
 </head>
-<body class="centered auth-page">
-
-  <div class="brand-block brand-block-lg">
-    <div class="brand-title">STASH</div>
-    <div class="brand-subtitle">CAPTURE ARCHIVE <span data-app-version></span></div>
-  </div>
-
-  <form id="loginForm" class="login-card" aria-describedby="error">
-    <div class="form-kicker">// AUTHENTICATE</div>
-    <input type="text" id="username" placeholder="username" autocomplete="username" autofocus required>
-    <input type="password" id="password" placeholder="password" autocomplete="current-password" required>
-    <button type="submit">ACCESS SYSTEM</button>
-    <div class="error" id="error" aria-live="polite"></div>
-  </form>
-
-  <div class="system-time" id="sysTime" aria-live="polite"></div>
-
+<body class="system-page"><main class="system-sheet">
+    <span class="system-brand"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span>Stash</span>
+    <h1>Sign in</h1>
+    <form id="loginForm">
+      <label for="username">Username</label><input id="username" type="text" autocomplete="username" autofocus required>
+      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+      <div class="error" role="status" id="error"></div>
+      <button type="submit" class="brand-button">Sign in</button>
+    </form>
+  </main>
   <script src="/common.js"></script>
   <script src="/login.js"></script>
 </body>

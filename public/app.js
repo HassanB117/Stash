@@ -14,7 +14,6 @@
   let recentWindow = 0;
   let captureTimezone = '';
   let dateEditor;
-  let renderedRecentCount = 0;
   let recentLoading = false;
   let lightboxQueue = [];
   let lightboxIndex = -1;
@@ -37,22 +36,6 @@
         if (meta?.duration) setDurationBadge(badge, meta.duration);
       });
 
-    });
-  }, { rootMargin: '200px' });
-
-  // Lazily set background-image on game card art when it scrolls into view
-  var artObserver = typeof IntersectionObserver !== 'undefined' && new IntersectionObserver(function (entries) {
-    entries.forEach(function (entry) {
-      if (!entry.isIntersecting) return;
-      var el = entry.target;
-      artObserver.unobserve(el);
-      var bg = el.dataset.bg;
-      if (bg) {
-        el.style.backgroundImage = "url('" + bg + "')";
-        el.style.backgroundSize = 'cover';
-        el.style.backgroundPosition = 'center';
-        delete el.dataset.bg;
-      }
     });
   }, { rootMargin: '200px' });
 
@@ -91,21 +74,16 @@
   var panelStarred = $('panelStarred');
 
   function setTab(name) {
-    [
-      { key: 'recent', tab: tabRecent, panel: panelRecent, mobile: $('mTabRecent') },
-      { key: 'games', tab: tabGames, panel: panelGames, mobile: $('mTabGames') },
-      { key: 'starred', tab: tabStarred, panel: panelStarred, mobile: $('mTabStarred') },
-    ].forEach(function (entry) {
-      var active = name === entry.key;
-      entry.tab.classList.toggle('active', active);
-      entry.tab.setAttribute('aria-selected', active ? 'true' : 'false');
-      entry.panel.classList.toggle('active', active);
-      entry.panel.hidden = !active;
-      if (entry.mobile) {
-        entry.mobile.classList.toggle('active', active);
-        entry.mobile.setAttribute('aria-selected', active ? 'true' : 'false');
-      }
-    });
+    for (const [key, tab, panel] of [['recent', tabRecent, panelRecent], ['games', tabGames, panelGames], ['starred', tabStarred, panelStarred]]) {
+      const active = name === key;
+      if (active) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+      panel.classList.toggle('active', active);
+      panel.hidden = !active;
+    }
+    $('activeSection').textContent = name[0].toUpperCase() + name.slice(1);
+    $('recentSearch').parentElement.hidden = name !== 'recent';
+    for (const link of $('recentGameLinks').children) link.removeAttribute('aria-current');
     if (name === 'games') showLibrary();
     else currentDrillGame = null;
     if (name === 'starred') renderStarredGrid();
@@ -124,6 +102,8 @@
   var drilldownGrid = $('drilldownGrid');
 
   function showLibrary() {
+    tabGames.setAttribute('aria-current', 'page');
+    for (const link of $('recentGameLinks').children) link.removeAttribute('aria-current');
     gamesLibrary.hidden = false;
     gameDrilldown.hidden = true;
     currentDrillGame = null;
@@ -131,26 +111,36 @@
 
   function showDrilldown(game, focus = true) {
     currentDrillGame = game;
+    for (const link of $('recentGameLinks').children) {
+      if (link.dataset.game === game) {
+        link.setAttribute('aria-current', 'page');
+        tabGames.removeAttribute('aria-current');
+      } else link.removeAttribute('aria-current');
+    }
     gamesLibrary.hidden = true;
     gameDrilldown.hidden = false;
     var dn = (gameMeta[game] && gameMeta[game].displayName) || game;
-    $('drilldownTitle').textContent = dn.toUpperCase();
+    $('drilldownTitle').textContent = dn;
     var items = allCaptures[game] || [];
-    $('drilldownCount').textContent = items.length + ' CAPTURES';
+    $('drilldownCount').textContent = items.length + (items.length === 1 ? ' capture' : ' captures');
     renderDrilldownGrid(game, items);
     if (focus) $('backToGames').focus({ preventScroll: true });
   }
 
-  $('backToGames').addEventListener('click', showLibrary);
+  $('backToGames').addEventListener('click', () => {
+    const game = currentDrillGame;
+    showLibrary();
+    const cover = [...$('gamesGrid').children].find(button => button.dataset.libraryKey === game);
+    (cover || $('gamesSearch')).focus();
+  });
 
   // ── Config & captures ─────────────────────────────────────────────────
   async function loadConfig() {
     const res = await fetch('/api/config');
     if (res.status === 401) { window.location.href = '/login'; return; }
+    if (!res.ok) throw new Error('Could not load settings');
     const cfg = await res.json();
     siteUrl = cfg.siteUrl || '';
-    $('hello').textContent = cfg.username + "'s archive";
-    $('folderLabel').textContent = cfg.capturesPath;
     $('folderInput').value = cfg.capturesPath;
     $('siteUrlInput').value = cfg.siteUrl || '';
     $('groupCaptures').checked = cfg.groupCaptures !== false;
@@ -199,6 +189,7 @@
     const res = await fetch('/api/favorites?view=gallery');
     if (res.status === 401) { window.location.href = '/login'; return; }
     const data = await res.json();
+    if (!res.ok) throw new Error('Could not load favorites');
     favorites = new Set(data.files);
     groupFavorites = Object.assign(Object.create(null), data.groups);
   }
@@ -211,7 +202,7 @@
         'Parts of the capture library could not be read.',
       unavailable: stale ? 'Capture storage is unavailable. Showing the last available results.' :
         'Capture storage is unavailable. Check the library path or mount.',
-      connection: 'Connection to Stash was interrupted. Showing the last available results.',
+      connection: recentItems.length ? 'Connection to Stash was interrupted. Showing the last available results.' : 'Connection to Stash was interrupted.',
     }[status] || '';
     if (warning.textContent !== message) warning.textContent = message;
     warning.hidden = !message;
@@ -221,6 +212,8 @@
   async function loadRecentNextPage() {
     if (recentLoading || recentItems.length >= recentTotal) return;
     const offset = recentItems.length;
+    const previousVisible = timeline.items().length;
+    const fromButton = document.activeElement === recentMoreBtn;
     const revision = capturesVersion;
     recentWindow = offset + RECENT_PAGE_SIZE;
     recentLoading = true;
@@ -240,6 +233,10 @@
       recentTotal = page.total;
       physicalTotal = page.physicalTotal ?? page.total;
       renderRecentGrid({ append: true });
+      if (fromButton && recentMoreBtn.hidden && document.activeElement === document.body) {
+        const next = grid.querySelectorAll('.tile-open')[previousVisible] || $('recentSearch');
+        next.focus();
+      }
       updateCounts();
     } catch { updateLibraryHealth('connection'); }
     finally {
@@ -250,24 +247,36 @@
   }
 
   function updateCounts() {
-    var games = Object.keys(allCaptures);
-    var total = 0;
-    games.forEach(function (g) { total += allCaptures[g].length; });
-    // Prefer server-reported Recent total once we've loaded a page; falls back to allCaptures tally
-    var recentCount = recentTotal || total;
-    $('recentCount').textContent = recentCount;
-    $('gamesCount').textContent  = games.length;
-    const starredCount = Object.values(allCaptures).reduce((sum, files) => sum + files.filter(isStarred).length, 0);
-    $('starredCount').textContent = starredCount;
-    $('groupingCounts').textContent = recentCount + (recentCount === 1 ? ' gallery item · ' : ' gallery items · ') +
+    $('groupingCounts').textContent = recentTotal + (recentTotal === 1 ? ' gallery item · ' : ' gallery items · ') +
       physicalTotal + (physicalTotal === 1 ? ' original file' : ' original files');
-    // Mobile tab badges
-    var mbr = $('mBadgeRecent');
-    if (mbr) {
-      mbr.textContent = recentCount || '';
-      $('mBadgeGames').textContent   = games.length || '';
-      $('mBadgeStarred').textContent = starredCount || '';
+  }
+
+  function renderSidebarGames(items) {
+    const links = $('recentGameLinks');
+    const fragment = document.createDocumentFragment();
+    const seen = new Set();
+    for (const item of items) {
+      if (seen.has(item.game)) continue;
+      seen.add(item.game);
+      const link = document.createElement('button');
+      link.className = 'sidebar-item';
+      link.dataset.game = item.game;
+      link.type = 'button';
+      const art = document.createElement('img');
+      art.alt = '';
+      art.src = '/thumb/' + encodeURIComponent(item.path) + '?v=' + encodeURIComponent(item.sourceRevision);
+      const label = document.createElement('span');
+      label.textContent = gameMeta[item.game].displayName;
+      link.append(art, label);
+      link.title = label.textContent;
+      link.addEventListener('click', () => { setTab('games'); showDrilldown(item.game); });
+      fragment.append(link);
+      if (seen.size === 4) break;
     }
+    const focused = links.contains(document.activeElement) ? document.activeElement.dataset.game : null;
+    links.replaceChildren(fragment);
+    $('recentGames').hidden = !seen.size;
+    if (focused) Array.from(links.children).find(link => link.dataset.game === focused)?.focus({ preventScroll: true });
   }
 
   function isStarred(item) {
@@ -314,8 +323,9 @@
     const anchor = find(position.key);
     if (anchor) libraryScroller(container).scrollBy({ top: anchor.getBoundingClientRect().top - position.top, behavior: 'instant' });
     const focused = find(position.focus);
-    if (focused) (position.focusedStar ? focused.querySelector('.tile-star') || focused : focused).focus({ preventScroll: true });
-    if (position.opener) lightbox._returnFocus = find(position.opener) || tiles[0];
+    const openButton = tile => tile?.querySelector('.tile-open') || tile;
+    if (focused) (position.focusedStar ? focused.querySelector('.tile-star') : openButton(focused))?.focus({ preventScroll: true });
+    if (position.opener) lightbox._returnFocus = openButton(find(position.opener) || tiles[0]);
   }
 
   function updateRefreshButton() {
@@ -323,8 +333,7 @@
     if (refreshBtn) {
       refreshBtn.disabled = busy;
       refreshBtn.setAttribute('aria-busy', String(busy));
-      const label = refreshBtn.querySelector('.btn-label');
-      if (label) label.textContent = busy ? 'SYNCING...' : 'REFRESH';
+      refreshBtn.title = busy ? 'Refreshing captures' : 'Refresh captures';
     }
     const label = busy ? 'SYNCING' : libraryHealth === 'healthy' ? 'LIVE' : libraryHealth === 'partial' ? 'PARTIAL' : 'OFFLINE';
     if (syncStatus && syncStatus.textContent !== label) syncStatus.textContent = label;
@@ -339,9 +348,10 @@
         if (!res.ok) throw new Error('Could not sync library');
         const games = await res.json();
         const position = savedLibraryPosition(visibleLibrary());
+        const previousHealth = libraryHealth;
         updateLibraryHealth(res.headers.get('X-Library-Health') || 'healthy', res.headers.get('X-Library-Stale') === 'true');
         const revision = res.headers.get('X-Capture-Revision');
-        if (!force && revision === capturesVersion && recentItems.length >= Math.min(recentWindow, recentTotal)) return;
+        if (!force && previousHealth === libraryHealth && revision === capturesVersion && recentItems.length >= Math.min(recentWindow, recentTotal)) return;
         allCaptures = games;
         capturesVersion = revision;
         gameMeta = Object.fromEntries(Object.keys(games).map(game => [game, parsePlatform(game)]));
@@ -349,7 +359,7 @@
         recentTotal = items.length;
         physicalTotal = items.reduce((count, item) => count + (item.variants ? 2 : 1), 0);
         recentItems = items.slice(0, Math.max(RECENT_PAGE_SIZE, recentWindow, recentItems.length));
-        renderedRecentCount = 0;
+        renderSidebarGames(items);
         renderRecentGrid();
         updateCounts();
         renderPlatformPills();
@@ -357,7 +367,10 @@
         syncActivePanelsAfterReload();
         syncLightboxQueue();
         restoreLibraryPosition(position);
-      } catch { updateLibraryHealth('connection'); }
+      } catch {
+        updateLibraryHealth('connection');
+        if (!recentItems.length) renderRecentGrid();
+      }
     })().finally(function () {
       refreshInFlight = null;
       updateRefreshButton();
@@ -445,54 +458,27 @@
   }
 
   // ── Recent grid ───────────────────────────────────────────────────────
-  function renderRecentGrid(opts) {
-    opts = opts || {};
-    if (recentItems.length === 0) {
-      grid.innerHTML = renderEmptyState('NO CAPTURES DETECTED', 'Add screenshots or clips to your capture folder, then refresh the archive.');
-      renderedRecentCount = 0;
-      updateRecentMoreButton();
-      return;
-    }
+  const timeline = createRecentTimeline({
+    tileHTML: renderTileHTML,
+    bindTiles: attachTileEvents,
+    onFilter: () => renderRecentGrid(),
+    retry: () => refreshBtn.click(),
+  });
 
-    if (!opts.append || renderedRecentCount === 0) {
-      var scrollTop = grid.scrollTop;
-      grid.innerHTML = recentItems.map(function (item, i) {
-        return renderTileHTML(item, i);
-      }).join('');
-      attachTileEvents(grid, recentItems);
-      renderedRecentCount = recentItems.length;
-      grid.scrollTop = scrollTop;
-    } else {
-      var startIdx = renderedRecentCount;
-      var fresh = recentItems.slice(startIdx);
-      if (fresh.length > 0) {
-        var html = fresh.map(function (item, i) {
-          return renderTileHTML(item, startIdx + i);
-        }).join('');
-        grid.insertAdjacentHTML('beforeend', html);
-        // attachTileEvents is idempotent (marks bound tiles), so new tiles get handlers
-        attachTileEvents(grid, recentItems);
-        renderedRecentCount = recentItems.length;
-      }
+  function renderRecentGrid({ append = false } = {}) {
+    if (!append && durObserver) {
+      grid.querySelectorAll('[data-dur-badge]').forEach(badge => durObserver.unobserve(badge));
     }
-
+    timeline.render(recentItems, recentTotal, captureTimezone, append, libraryHealth);
     updateRecentMoreButton();
   }
 
   function updateRecentMoreButton() {
-    if (recentShownCount) {
-      if (recentItems.length === 0) {
-        recentShownCount.textContent = '';
-      } else {
-        recentShownCount.textContent = recentItems.length + ' / ' + recentTotal + ' SHOWN';
-      }
-    }
-    if (recentMoreBtn) {
-      var moreLeft = recentItems.length < recentTotal;
-      recentMoreBtn.style.display = moreLeft ? '' : 'none';
-      recentMoreBtn.disabled = !moreLeft || recentLoading;
-      recentMoreBtn.textContent = recentLoading ? 'LOADING...' : (moreLeft ? 'LOAD MORE' : 'ALL LOADED');
-    }
+    const more = recentItems.length < recentTotal;
+    recentShownCount.textContent = more ? recentItems.length + ' of ' + recentTotal + ' captures loaded' : '';
+    recentMoreBtn.hidden = !more;
+    recentMoreBtn.disabled = recentLoading;
+    recentMoreBtn.textContent = recentLoading ? 'Loading…' : 'Load more';
   }
 
   // ── Starred grid ──────────────────────────────────────────────────────
@@ -509,61 +495,73 @@
 
   function renderStarredGrid() {
     const items = starredItems();
-    var sg = $('starredGrid');
-    if (items.length === 0) {
-      sg.innerHTML = renderEmptyState('NO STARRED CAPTURES', 'Star captures from the grid or viewer to build a quick highlight shelf.');
-      return;
-    }
-    sg.innerHTML = items.map(function (item, i) { return renderTileHTML(item, i); }).join('');
-    attachTileEvents(sg, items);
+    renderCollection($('starredGrid'), items, 'No starred captures yet', 'Star a capture to see it here.');
   }
 
-  // ── Drilldown grid ────────────────────────────────────────────────────
   function renderDrilldownGrid(game, rawItems) {
-    var items = rawItems.map(function (f) { return Object.assign({}, f, { game: game }); });
-    if (items.length === 0) {
-      drilldownGrid.innerHTML = renderEmptyState('NO CAPTURES', 'This game folder is present, but no supported capture files were found.');
-      return;
+    const items = rawItems.map(file => ({ ...file, game })).sort(compareCaptureDates);
+    renderCollection(drilldownGrid, items, 'No captures yet', 'New captures for this game will appear here.');
+  }
+
+  function renderCollection(container, items, title, message) {
+    const focusedPath = container.contains(document.activeElement) && document.activeElement.closest('[data-library-key]')?.dataset.libraryKey;
+    const oldIndex = document.activeElement.closest('[data-index]')?.dataset.index;
+    const focusStar = document.activeElement.classList.contains('tile-star');
+    container.querySelectorAll('[data-dur-badge]').forEach(badge => durObserver && durObserver.unobserve(badge));
+    container.replaceChildren();
+    const days = new Map();
+    const format = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: captureTimezone || undefined });
+    items.forEach((item, index) => {
+      const day = format.format(item.capturedAt ?? item.mtime);
+      if (!days.has(day)) days.set(day, []);
+      days.get(day).push(renderTileHTML(item, index));
+    });
+    for (const [day, tiles] of days) {
+      const section = createCaptureDay(container, day);
+      section.querySelector('.capture-grid').innerHTML = tiles.join('');
+      section.querySelector('.day-heading span').textContent = tiles.length + (tiles.length === 1 ? ' capture' : ' captures');
     }
-    drilldownGrid.innerHTML = items.map(function (item, i) {
-      return renderTileHTML(item, i);
-    }).join('');
-    attachTileEvents(drilldownGrid, items);
+    if (!items.length) container.innerHTML = renderEmptyState(title, message);
+    attachTileEvents(container, items);
+    if (focusedPath) {
+      const tiles = [...container.querySelectorAll('[data-library-key]')];
+      const tile = tiles.find(el => el.dataset.libraryKey === focusedPath) || tiles[Math.min(Number(oldIndex), tiles.length - 1)];
+      (tile?.querySelector(focusStar ? '.tile-star' : '.tile-open') || container).focus({ preventScroll: true });
+    }
   }
 
   // ── Shared tile renderer ──────────────────────────────────────────────
+  function libraryIcon(name) {
+    return '<svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#' + name + '"></use></svg>';
+  }
+
   function renderTileHTML(item, i) {
     var fileUrl    = '/files/'   + encodeURIComponent(item.path);
     var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=' + item.sourceRevision;
     var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=' + item.sourceRevision;
-    var date       = formatDate(item.capturedAt ?? item.mtime);
     var starred    = isStarred(item);
-    var gameLabel   = ((gameMeta[item.game] && gameMeta[item.game].displayName) || parsePlatform(item.game).displayName).toUpperCase();
+    const gameLabel = gameMeta[item.game]?.displayName || parsePlatform(item.game).displayName;
     var safeName    = escapeHtml(item.name);
     var safePath    = escapeHtml(item.path);
-    var tileLabel   = escapeHtml(gameLabel.slice(0, 24));
-    var pairLabel   = item.groupId ? '<span class="badge">PNG + JXR</span>' : '';
     var ariaLabel   = escapeHtml('Open ' + item.name + ' from ' + gameLabel);
     var jpegXr     = /\.jxr$/i.test(item.path);
-    var media      = item.type === 'video'
-      ? '<video poster="' + thumbUrl + '" muted loop preload="none" playsinline data-src="' + previewUrl + '" data-file="' + fileUrl + '"></video><div class="badge" data-dur-badge data-dur-path="' + safePath + '" data-dur-revision="' + item.sourceRevision + '"><span class="badge-icon" aria-hidden="true">▶</span><span class="badge-text">CLIP</span></div>'
-      : '<img src="' + thumbUrl + (jpegXr ? '&amp;jxr=3' : '') + '" alt="' + safeName + '" loading="lazy"' +
-        (jpegXr ? ' data-jxr-thumb><span class="jpeg-xr-placeholder" hidden>JPEG XR · Preview unavailable</span>' :
-          ' data-fallback="' + fileUrl + '">');
-    return '<div class="tile" role="button" tabindex="0" data-index="' + i + '" data-library-key="' + safePath + '" aria-label="' + ariaLabel + '">' +
-      '<button type="button" class="tile-star' + (starred ? ' starred' : '') +
-        '" data-path="' + safePath + '" data-group="' + escapeHtml(item.groupId || '') + '" aria-label="' + (starred ? 'Unstar ' : 'Star ') + safeName +
-        '" title="' + (starred ? 'Unstar capture' : 'Star capture') + '">' + (starred ? '★' : '☆') + '</button>' +
-      media + pairLabel +
-      '<div class="tile-label">' +
-        '<span class="tile-title">' + tileLabel + '</span>' +
-        '<span class="tile-date">' + date + '</span>' +
-      '</div>' +
-    '</div>';
+    const badge = item.type === 'video'
+      ? '<span class="duration" data-dur-badge data-dur-path="' + safePath + '" data-dur-revision="' + item.sourceRevision + '">' +
+        libraryIcon('Clapperboard') + '<span class="badge-text">Video</span></span>' : '';
+    const image = item.type === 'video'
+      ? '<video poster="' + thumbUrl + '" muted loop preload="none" playsinline data-src="' + previewUrl + '"></video>'
+      : '<img src="' + thumbUrl + '" alt="" loading="lazy" ' +
+        (jpegXr ? 'data-jxr-thumb' : 'data-fallback="' + fileUrl + '"') + '>';
+    return '<article class="capture-tile" data-index="' + i + '" data-library-key="' + safePath + '">' +
+      '<button type="button" class="tile-open" aria-label="' + ariaLabel + '">' + image + '</button>' +
+      '<span class="tile-fallback" hidden>Preview unavailable</span>' +
+      '<span class="tile-caption" aria-hidden="true"><span>' + escapeHtml(gameLabel) + '</span></span>' + badge +
+      '<button type="button" class="tile-star" data-path="' + safePath + '" data-group="' + escapeHtml(item.groupId || '') +
+      '" aria-pressed="' + starred + '" aria-label="Star ' + safeName + '">' + libraryIcon('Star') + '</button></article>';
   }
 
   function attachTileEvents(container, items) {
-    container.querySelectorAll('.tile').forEach(function (tile) {
+    container.querySelectorAll('.tile, .capture-tile').forEach(function (tile) {
       if (tile.dataset.tileBound) return;
       tile.dataset.tileBound = '1';
       var idx  = parseInt(tile.dataset.index, 10);
@@ -579,7 +577,7 @@
       if (jxrThumb) {
         const showPlaceholder = () => {
           jxrThumb.hidden = true;
-          tile.querySelector('.jpeg-xr-placeholder').hidden = false;
+          tile.querySelector('.jpeg-xr-placeholder, .tile-fallback').hidden = false;
         };
         jxrThumb.addEventListener('error', showPlaceholder, { once: true });
         if (jxrThumb.complete && jxrThumb.naturalWidth === 0) showPlaceholder();
@@ -587,7 +585,14 @@
       var img = tile.querySelector('img[data-fallback]');
       if (img) {
         img.addEventListener('error', function () {
-          if (this.src !== this.dataset.fallback) this.src = this.dataset.fallback;
+          if (this.hasAttribute('data-fallback')) {
+            const fallback = this.dataset.fallback;
+            this.removeAttribute('data-fallback');
+            this.src = fallback;
+          } else {
+            const placeholder = tile.querySelector('.tile-fallback');
+            if (placeholder) { this.hidden = true; placeholder.hidden = false; }
+          }
         });
       }
 
@@ -612,13 +617,9 @@
           try { video.currentTime = 0; } catch (e) {}
         });
       }
-      tile.addEventListener('click', function () { openLightbox(item, items, idx, container.id, tile); });
-      tile.addEventListener('keydown', function (e) {
-        if (e.target !== tile) return;
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        openLightbox(item, items, idx, container.id, tile);
-      });
+      const opener = tile.querySelector('.tile-open') || tile;
+      opener.addEventListener('click', () => openLightbox(item, container === grid ? timeline.items() : items, idx, container.id, opener));
+
     });
     if (durObserver) {
       container.querySelectorAll('[data-dur-badge]').forEach(function (b) {
@@ -646,15 +647,12 @@
       else favorites.delete(filePath);
       document.querySelectorAll('.tile-star').forEach(function (btn) {
         if (btn.dataset.path === filePath && btn.dataset.group === (item.groupId || '')) {
-          btn.textContent = data.starred ? '★' : '☆';
-          btn.classList.toggle('starred', data.starred);
-          btn.setAttribute('aria-label', data.starred ? 'Unstar capture' : 'Star capture');
-          btn.title = data.starred ? 'Unstar capture' : 'Star capture';
+          btn.setAttribute('aria-pressed', String(data.starred));
         }
       });
       if (currentItem && currentItem.path === filePath && currentItem.groupId === item.groupId) {
         var lbStar = $('lbStar');
-        lbStar.textContent = data.starred ? '★ STARRED' : '☆ STAR';
+        lbStar.setAttribute('aria-pressed', String(data.starred));
         lbStar.classList.toggle('starred', data.starred);
         lbStar.setAttribute('aria-label', data.starred ? 'Unstar capture' : 'Star capture');
       }
@@ -698,7 +696,6 @@
       var dn = (gameMeta[g] && gameMeta[g].displayName) || g;
       return dn.toLowerCase().includes(q) || g.toLowerCase().includes(q);
     });
-    gamesCountEl.textContent = q ? games.length + ' RESULTS' : '';
     renderGamesGrid(games);
   }
 
@@ -707,8 +704,7 @@
       games = games.filter(function (g) { return gameMeta[g] && gameMeta[g].platform === platformFilter; });
     }
     if (gamesCountEl) {
-      var q = gamesSearchEl ? gamesSearchEl.value.trim() : '';
-      gamesCountEl.textContent = q ? games.length + ' RESULTS' : games.length + (games.length === 1 ? ' GAME' : ' GAMES');
+      gamesCountEl.textContent = games.length + (games.length === 1 ? ' game' : ' games');
     }
     if (games.length === 0) {
       gamesGridEl.innerHTML = renderEmptyState('NO GAMES FOUND', 'Try a different search or platform filter.');
@@ -719,70 +715,21 @@
       var displayName = (gameMeta[game] && gameMeta[game].displayName) || game;
       var items   = allCaptures[game] || [];
       var count   = items.length;
-      var hasClip = items.some(function (i) { return i.type === 'video'; });
-      const latest = items[0];
-      var date    = latest ? formatDate(latest.capturedAt ?? latest.mtime) : '';
-
-      // Use actual thumbnail if available
-      var artItem = items.find(function (i) { return i.type === 'image'; }) || items[0];
-      var thumbUrl = artItem ? '/thumb/' + encodeURIComponent(artItem.path) + '?v=' + artItem.sourceRevision : null;
-
-      var artHtml;
-      if (thumbUrl) {
-        var safeThumb = thumbUrl.replace(/'/g, '%27');
-        artHtml = '<div class="game-card-art" data-bg="' + safeThumb + '">' +
-          '<div style="position:absolute;inset:0;background:linear-gradient(transparent 30%,rgba(0,0,0,0.75))"></div>' +
-          '</div>';
-      } else {
-        var n   = game.length;
-        var ang = (n * 17) % 180;
-        var sl  = (n * 13) % 90 + 20;
-        var a1  = n * 7 % 8;       var b1 = n * 11 % 60 + 20;
-        var a2  = n * 3 % 15 + 10; var b2 = n * 7 % 40 + 40;
-        var a3  = n * 9 % 20 + 20; var b3 = n * 5 % 30 + 10;
-        var a4  = n * 11 % 20 + 35;var b4 = n * 13 % 50 + 30;
-        var a5  = n * 7 % 15 + 50; var b5 = n * 11 % 25 + 5;
-        var a6  = n * 13 % 15 + 65;var b6 = n * 7 % 40 + 30;
-        var a7  = n * 5 % 15 + 78; var b7 = n * 9 % 35 + 20;
-        var a8  = 95;               var b8 = n * 11 % 40 + 35;
-        var hue   = (n * 47 + game.charCodeAt(0) * 3) % 360;
-        var sil = 'polygon(0 100%,' + a1 + '% ' + b1 + '%,' + a2 + '% ' + b2 + '%,' +
-                  a3 + '% ' + b3 + '%,' + a4 + '% ' + b4 + '%,' + a5 + '% ' + b5 + '%,' +
-                  a6 + '% ' + b6 + '%,' + a7 + '% ' + b7 + '%,' + a8 + '% ' + b8 + '%,100% 100%)';
-        artHtml = '<div class="game-card-art" style="background:linear-gradient(' + ang + 'deg,hsl(' + hue + ',45%,18%),hsl(' + hue + ',30%,8%))">' +
-          '<div style="position:absolute;inset:0;background:repeating-linear-gradient(' + sl + 'deg,hsla(' + hue + ',60%,50%,0.06) 0px,hsla(' + hue + ',60%,50%,0.06) 1px,transparent 1px,transparent ' + (6 + n % 6) + 'px)"></div>' +
-          '<div style="position:absolute;bottom:0;left:0;right:0;height:55%;background:linear-gradient(transparent,hsl(' + hue + ',40%,6%))"></div>' +
-          '<div style="position:absolute;bottom:0;left:5%;right:5%;height:40%;background:hsl(' + hue + ',30%,10%);clip-path:' + sil + '"></div>' +
-          '</div>';
-      }
-
-      return '<div class="game-card" role="button" tabindex="0" data-library-key="' + escapeHtml(game) + '" data-game="' + escapeHtml(game) +
-        '" aria-label="Open ' + escapeHtml(displayName) + ', ' + count + (count === 1 ? ' capture' : ' captures') + '">' +
-        artHtml +
-        '<div class="game-card-info">' +
-          '<div class="game-card-name">' + escapeHtml(displayName) + '</div>' +
-          '<div class="game-card-meta">' +
-            '<span>' + count + (count === 1 ? ' CAPTURE' : ' CAPTURES') + (hasClip ? ' · CLIPS' : '') + '</span>' +
-            '<span>' + date + '</span>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
+      const art = items.find(item => item.type === 'image') || items[0];
+      const src = art && '/thumb/' + encodeURIComponent(art.path) + '?v=' + encodeURIComponent(art.sourceRevision);
+      const platform = gameMeta[game]?.platform;
+      return '<button type="button" class="game-cover" data-library-key="' + escapeHtml(game) + '">' +
+        '<span class="cover-art">' + libraryIcon('Gamepad2') + (src ? '<img loading="lazy" alt="" src="' + escapeHtml(src) + '">' : '') + '</span>' +
+        '<strong>' + escapeHtml(displayName) + '</strong><small>' + count + (count === 1 ? ' capture' : ' captures') +
+        (platform ? ' · ' + escapeHtml(platform) : '') + '</small></button>';
     }).join('');
-
-    gamesGridEl.querySelectorAll('.game-card').forEach(function (card) {
-      card.addEventListener('click', function () {
-        showDrilldown(card.dataset.game);
-      });
-      card.addEventListener('keydown', function (e) {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        showDrilldown(card.dataset.game);
-      });
-    });
-    if (artObserver) {
-      gamesGridEl.querySelectorAll('[data-bg]').forEach(function (el) { artObserver.observe(el); });
-    }
+    gamesGridEl.querySelectorAll('img').forEach(img => img.addEventListener('error', () => img.hidden = true));
   }
+
+  gamesGridEl.addEventListener('click', event => {
+    const cover = event.target.closest('.game-cover');
+    if (cover) showDrilldown(cover.dataset.libraryKey);
+  });
 
   // ── Lightbox ──────────────────────────────────────────────────────────
   function updateNavArrows() {
@@ -823,14 +770,14 @@
     var parsedGame = gameMeta[item.game] || parsePlatform(item.game);
     var displayGame = parsedGame.displayName || item.game;
     var platform = parsedGame.platform || item.platform || '';
-    $('lbGame').textContent = displayGame.toUpperCase();
+    $('lbGame').textContent = displayGame;
     $('lbPlatform').textContent = platform.toUpperCase();
     $('lbPlatform').hidden = !platform;
     $('lbPlatformSep').hidden = !platform;
     $('lbDate').textContent = formatDate(item.capturedAt ?? item.mtime, true);
 
     var starred = isStarred(item);
-    $('lbStar').textContent = starred ? '★ STARRED' : '☆ STAR';
+    $('lbStar').setAttribute('aria-pressed', String(starred));
     $('lbStar').classList.toggle('starred', starred);
     $('lbStar').setAttribute('aria-label', starred ? 'Unstar capture' : 'Star capture');
 
@@ -838,7 +785,7 @@
 
   function syncLightboxQueue() {
     if (!currentItem || !currentVariant) return;
-    let queue = recentItems;
+    let queue = timeline.items();
     if (lightboxOrigin === 'starredGrid') queue = starredItems();
     if (lightboxOrigin === 'drilldownGrid') {
       queue = (allCaptures[currentItem.game] || []).map(item => ({ ...item, game: currentItem.game }));
@@ -854,7 +801,7 @@
     currentVariant = selection?.[1] || item;
     $('lbVariant').hidden = !item.groupId;
     if (selection) $('lbVariant').value = selection[0];
-    $('lbDownload').hidden = !/\.jxr$/i.test(currentVariant.path) && !item.groupId;
+    $('lbDownload').hidden = false;
     updateLightboxInfo(item);
     updateNavArrows();
     if ($('lbTechnical').open) fetchFileMeta(currentVariant);
@@ -867,7 +814,7 @@
     const download = $('lbDownload');
     download.href = fileUrl;
     download.download = variant.name;
-    download.hidden = !jpegXr && !currentItem.groupId;
+    download.hidden = false;
     lbContent.replaceChildren();
     if (variant.type === 'video') {
       lbContent.appendChild(buildVideoPlayer(fileUrl));
@@ -904,7 +851,8 @@
     if (!lightbox._returnFocus?.isConnected && lightboxOrigin && currentItem) {
       const origin = $(lightboxOrigin);
       const tiles = origin ? [...origin.querySelectorAll('[data-library-key]')] : [];
-      lightbox._returnFocus = tiles.find(tile => tile.dataset.libraryKey === currentItem.path) || tiles[0];
+      const tile = tiles.find(tile => tile.dataset.libraryKey === currentItem.path) || tiles[0];
+      lightbox._returnFocus = tile?.querySelector('.tile-open') || tile;
     }
     closeDialog(lightbox);
     lbContent.innerHTML = '';
@@ -1084,8 +1032,9 @@
   });
 
   document.addEventListener('keydown', function (e) {
-    const dialog = dateModal.classList.contains('open') ? dateModal :
-      settingsModal.classList.contains('open') ? settingsModal : null;
+    if ($('navDrawer').open) return;
+    const dialog = shareModal.classList.contains('open') ? shareModal : dateModal.classList.contains('open') ? dateModal :
+      settingsModal.classList.contains('open') ? settingsModal : lightbox.classList.contains('open') ? lightbox : null;
     if (e.key === 'Tab' && dialog) {
       const focusable = [...dialog.querySelectorAll('input, button, select, summary, a[href]')]
         .filter(element => !element.disabled && element.getClientRects().length);
@@ -1209,22 +1158,37 @@
     }
   }
 
-  $('settingsBtn').addEventListener('click', function () {
+  function systemView(tasks) {
+    settingsModal.dataset.view = tasks ? 'tasks' : 'settings';
+    $('settingsModalTitle').textContent = tasks ? 'Background tasks' : 'Settings';
+    $('settingsView').setAttribute('aria-pressed', String(!tasks));
+    $('tasksView').setAttribute('aria-pressed', String(tasks));
+    settingsModal.querySelector('.modal-card').scrollTop = 0;
+  }
+  $('settingsView').addEventListener('click', () => systemView(false));
+  $('tasksView').addEventListener('click', () => systemView(true));
+
+  function openSettings(tasks = false) {
+    systemView(tasks);
     $('folderMsg').textContent = '';
     $('passMsg').textContent = '';
     $('renderMsg').textContent = '';
     $('currentPass').value = '';
     $('newPass').value = '';
-    openDialog(settingsModal, $('folderInput'));
+    openDialog(settingsModal, tasks ? $('backgroundTasksTitle') : $('folderInput'));
+
     settingsModal.dispatchEvent(new Event('stash:settings-open'));
     loadRenderCapabilities();
-  });
+  }
+  $('settingsBtn').addEventListener('click', () => openSettings());
+  $('tasksLink').addEventListener('click', () => openSettings(true));
   $('settingsClose').addEventListener('click', function () { closeDialog(settingsModal); });
   settingsModal.addEventListener('click', function (e) { if (e.target === settingsModal) closeDialog(settingsModal); });
 
   if (refreshBtn) {
     refreshBtn.addEventListener('click', function () {
-      refreshLibrary(true);
+      if (initialized) refreshLibrary(true);
+      else initialize();
     });
   }
 
@@ -1260,7 +1224,7 @@
       captureTimezone = result.captureTimezone;
       input.value = captureTimezone;
       if (refreshInFlight) await refreshInFlight;
-      await refreshLibrary(false);
+      await refreshLibrary(true);
       msg.textContent = 'Capture timezone saved.';
     } catch (err) { msg.textContent = err.message; }
     finally { this.disabled = false; }
@@ -1426,30 +1390,36 @@
     window.location.href = '/login';
   });
 
-  // ── Mobile tab bar ────────────────────────────────────────────────────
-  var mTabRecentEl = $('mTabRecent');
-  if (mTabRecentEl) {
-    mTabRecentEl.addEventListener('click',  function () { setTab('recent'); });
-    $('mTabGames').addEventListener('click',   function () { setTab('games'); });
-    $('mTabStarred').addEventListener('click', function () { setTab('starred'); });
+  let initialized = false;
+  let initializing;
+  function initialize() {
+    if (initializing) return initializing;
+    initializing = Promise.all([loadConfig(), loadFavorites()]).then(() => {
+      initialized = true;
+      return refreshLibrary(false);
+    }).catch(() => {
+      updateLibraryHealth('connection');
+      renderRecentGrid();
+    }).finally(() => { initializing = null; });
+    return initializing;
   }
 
-  // ── Init ───────────────────────────────────────────────────────────────
   (async function () {
-    await Promise.all([loadConfig(), loadFavorites()]);
-    await refreshLibrary(false);
+    await initialize();
 
     let polling = false;
     setInterval(async function () {
       if (polling || refreshInFlight || document.hidden) return;
       polling = true;
       try {
+        if (!initialized) { await initialize(); return; }
         const res = await fetch('/api/captures/version?view=gallery');
         if (res.status === 401) { window.location.href = '/login'; return; }
         if (!res.ok) throw new Error('Could not sync library');
         const version = await res.json();
-        updateLibraryHealth(version.library.status, version.library.stale);
-        if (version.revision !== capturesVersion) await refreshLibrary(false);
+        if (version.revision !== capturesVersion || (!recentItems.length && libraryHealth !== version.library.status)) {
+          await refreshLibrary(false);
+        } else updateLibraryHealth(version.library.status, version.library.stale);
       } catch { updateLibraryHealth('connection'); }
       finally { polling = false; }
     }, 5000);

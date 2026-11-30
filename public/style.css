@@ -2101,7 +2101,7 @@ input[type="number"] {
 }
 
 /* Final grid/tile enforcement — uses ::before padding hack so tiles can never collapse */
-main.grid {
+:is(main, section).grid {
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important;
   grid-auto-rows: max-content !important;
   align-content: start !important;
@@ -2115,14 +2115,14 @@ main.grid {
   overflow-y: auto;
   overflow-x: hidden;
 }
-#panelRecent > main.grid {
+#panelRecent > :is(main, section).grid {
   overflow: visible !important;
   flex: 0 0 auto !important;
 }
 #panelRecent > .recent-footer {
   padding-top: 18px;
 }
-main.grid > .tile {
+:is(main, section).grid > .tile {
   position: relative !important;
   display: block !important;
   width: auto !important;
@@ -2131,13 +2131,13 @@ main.grid > .tile {
   aspect-ratio: auto !important;
   overflow: hidden;
 }
-main.grid > .tile::before {
+:is(main, section).grid > .tile::before {
   content: '';
   display: block;
   padding-top: 62.5%;
 }
-main.grid > .tile > img,
-main.grid > .tile > video {
+:is(main, section).grid > .tile > img,
+:is(main, section).grid > .tile > video {
   position: absolute !important;
   top: 0;
   left: 0;
@@ -2149,7 +2149,7 @@ main.grid > .tile > video {
   display: block;
 }
 @media (max-width: 700px) {
-  main.grid {
+  :is(main, section).grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
