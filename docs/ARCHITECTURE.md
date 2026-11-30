@@ -1,6 +1,6 @@
 # Stash architecture
 
-This audit describes v1.5.0 at `82922a8` and proposes the v2.0.0 design. [ROADMAP.md](ROADMAP.md) tracks implementation and verification. Docker is the recommended deployment and native Linux remains supported on x86-64 and ARM64. Phase 0 ends native Windows and macOS hosting support and must pass before the remaining v2.0.0 phases. It preserves one configured capture library, a single-user Express app, local JSON state, a vanilla client, and background media workers.
+This audit describes v1.5.0 at `82922a8` and proposes the v2.0.0 design. [2.0.0 roadmap](2.0.0%20roadmap.md) tracks implementation and verification. Docker is the recommended deployment and native Linux remains supported on x86-64 and ARM64. Phase 0 ends native Windows and macOS hosting support and must pass before the remaining v2.0.0 phases. It preserves one configured capture library, a single-user Express app, local JSON state, a vanilla client, and background media workers.
 
 The hosting policy applies to the server process. Windows and macOS desktop browsers and mobile browsers still access Stash. Docker Desktop may run the same Linux container, with test and support coverage only where documented. Game captures from Windows, Xbox, PlayStation, Nintendo Switch and other platforms retain the same media, filename and metadata handling regardless of the server host.
 
@@ -57,7 +57,7 @@ Helmet, CSP, secure-cookie and trusted-proxy settings, authenticated private rou
 | `public/index.html`, `public/app.js`, `public/setup.html`, `public/setup.js` | Remove VideoToolbox and unsupported encoder claims from copy, surface tested Linux capabilities and software fallback, and handle stored encoder IDs from a previous host. Preserve browser/player support and desktop/mobile layouts. |
 | `Dockerfile`, `docker-compose.yml`, `docker-compose.nvidia.yml`, `docker-compose.vaapi.yml`, `scripts/docker-entrypoint.sh`, `.dockerignore`, `.gitattributes` | Qualify decoder packaging and both architecture builds. Review each APK or equivalent package against rendering, health checks, user/group handling and device support. Preserve `init`, `/app/data`, read-only captures, tested non-root identity and device passthrough. Change entrypoint commands and ownership handling only when required by the chosen base. Keep shell scripts LF. |
 | `.github/workflows/ci.yml`, `test/runtime.test.js`, `test/setup-capabilities.test.js`, `test/validation.test.js`, `scripts/media-smoke.js`, `scripts/check.js` | Replace the native Windows/macOS matrix with Linux on Node 22 and 24. Remove obsolete encoder and WIC dispatch tests. Keep runtime bounds, Linux path/symlink checks, API protections, short-video fallback and probe coalescing. Add functional Linux JPEG XR and Docker amd64/arm64 checks, including state persistence and read-only mounts. |
-| `README.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `AGENTS.md`, future `CHANGELOG.md` | Document Docker first, native Linux, platform-independent browser/client access, legacy host relocation, decoder and GPU installation/limits, and the breaking hosting change. Phase 11 handles release version references. |
+| `README.md`, `docs/2.0.0 roadmap.md`, `docs/ARCHITECTURE.md`, `AGENTS.md`, future `CHANGELOG.md` | Document Docker first, native Linux, platform-independent browser/client access, legacy host relocation, decoder and GPU installation/limits, and the breaking hosting change. Phase 11 handles release version references. |
 
 Capture a v1.5.0 Linux and Docker baseline and build disposable backup/relocation fixtures before editing runtime code. Then qualify decoder and image candidates, simplify the server and rendering paths, and test container privileges and persistence. Verify both CPU architectures and document actual hardware capabilities before completing Phase 0. Leave cache schema migration, rendition routes, new grouping and date features, and the dashboards to their existing phases.
 
@@ -282,6 +282,32 @@ jobs with the original source and generation checks. Paused state and counters
 reset on restart. The saved worker limit applies at startup and defaults to
 `PREGENERATE_CONCURRENCY` before a limit has been saved.
 
+## Implemented Phase 8A session renewal
+
+`lib/file-session-store.js` keeps the existing on-disk session format. A
+request that finishes after sign-out can neither renew nor save its earlier
+session. Renewal reads the live row and updates its expiry while preserving the
+stored payload. Stash's state-directory lock gives the server exclusive access
+to session files. It checks and writes each row in one event-loop turn, and
+publishes JSON atomically so readers see a complete row.
+
+## Implemented Phase 9 gallery scaling and media handling
+
+Game drilldowns render 120 tiles initially and append ordered pages to their
+existing date sections. The full ordered game remains available to the viewer,
+which can navigate beyond the rendered tiles. Refresh restores the displayed
+depth and the existing scroll and focus anchors where the capture still exists.
+
+`lib/gallery-view.js` owns the ordered physical and logical gallery views,
+group projections and per-source URL revisions. The listing and rendering
+coordinators reuse that state with the inventory, group and date revisions.
+
+Original download responses hold the validated source descriptor for the life
+of the response and preserve HTTP ranges. Absolute shares check the recorded
+path against their canonical root. Public JPEG XR derivative reads keep the
+original signature established by share authorization. Thumbnail and preview
+workers use input demuxer allowlists and bound decoding and process output.
+
 ## Expected file changes
 
 | Likely existing files | Planned responsibility |
@@ -293,7 +319,7 @@ reset on restart. The saved worker limit applies at startup and defaults to
 | `public/setup.js`, `public/setup.html` | Optional diagnostics/setup disclosure depending on the decoder and timezone decisions. Keep login flow and branding stable. |
 | `Dockerfile`, `scripts/docker-entrypoint.sh`, `docker-compose.yml`, `docker-compose.nvidia.yml`, `docker-compose.vaapi.yml`, `.dockerignore`, `.gitattributes` | Review package/runtime changes, new bundled module or fixture paths, entrypoint permissions, read-only mount and GPU overrides. Apply edits only where the chosen implementation needs them. |
 | `scripts/doctor.js`, `scripts/media-smoke.js`, `scripts/check.js`, `test/runtime.test.js`, `test/setup-capabilities.test.js`, `test/validation.test.js`, `.github/workflows/ci.yml` | Qualify functional decoders, real media, state migration and browser/API safety. Preserve existing test coverage and add tests for cache, migration, library, dates, grouping, metadata, and jobs. Extend syntax discovery if new code falls outside its roots. |
-| `README.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `.gitignore`, `package.json`, `package-lock.json` | Maintain implementation and environment docs, track the new `CHANGELOG.md` after removing its ignore rule, and verify the `2.0.0` package and runtime version at release preparation. |
+| `README.md`, `docs/2.0.0 roadmap.md`, `docs/ARCHITECTURE.md`, `.gitignore`, `package.json`, `package-lock.json` | Maintain implementation and environment docs, track the new `CHANGELOG.md` after removing its ignore rule, and verify the `2.0.0` package and runtime version at release preparation. |
 
 Proposed `lib/` boundaries are `media-cache.js` for lookup, publication and inventory, `cache-migration.js` for evidence and recovery, `library.js` for scanning and revision, `capture-dates.js` and `capture-groups.js` for projection, `media-metadata.js` for source probes, `jpeg-xr.js` for decoding and color, and `background-jobs.js` for scheduling and task state. Use a small frontend module for dashboard wiring if `public/app.js` would otherwise grow substantially. Adopt boundaries incrementally as real callers appear.
 
@@ -301,4 +327,4 @@ Proposed `lib/` boundaries are `media-cache.js` for lookup, publication and inve
 
 Phase 0 passed native Linux tests on Node 22 and 24 and Docker checks on amd64 and emulated arm64. The maintainer accepted the tested scope and deferred physical GPU encodes to Phase 10. Phase 1 added cache identity, publication, interruption, HTTP and scan-health fixtures to the standard suite. Docker results are recorded in the roadmap. The hosted Phase 1 native Linux and Docker jobs passed. Phase 2 passed native Linux and Docker CI on amd64 and ARM64. [Phase 2 CI](https://github.com/HassanB117/Stash/actions/runs/46316220691)
 
-Before later release gates, obtain representative permission-cleared SDR and HDR JPEG XR captures or reproducibly synthesize them, sample exporter/timezone evidence, and run native Linux and Docker jobs with real media. Benchmark v1.5.0 and proposed changes on equivalent 100, 1,000, 5,000 and 10,000 capture datasets. Report cold and warm runs, initial and incremental scans, Recent API latency, gallery load, process memory, worker throughput, legacy reuse and bytes, plus any environmental limitations. Record hardware tests separately from automated software smoke tests. [ROADMAP.md](ROADMAP.md#preparation-checklist-and-baseline) records the Windows and Linux v1.5.0 baselines and Phase 0 verification results.
+Before later release gates, obtain representative permission-cleared SDR and HDR JPEG XR captures or reproducibly synthesize them, sample exporter/timezone evidence, and run native Linux and Docker jobs with real media. Benchmark v1.5.0 and proposed changes on equivalent 100, 1,000, 5,000 and 10,000 capture datasets. Report cold and warm runs, initial and incremental scans, Recent API latency, gallery load, process memory, worker throughput, legacy reuse and bytes, plus any environmental limitations. Record hardware tests separately from automated software smoke tests. [2.0.0 roadmap](2.0.0%20roadmap.md#preparation-checklist-and-baseline) records the Windows and Linux v1.5.0 baselines and Phase 0 verification results.

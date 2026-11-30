@@ -1,6 +1,6 @@
 const express = require('express');
 const session = require('express-session');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
 const helmet = require('helmet');
 const path = require('path');
@@ -8,14 +8,14 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { MetadataCache, readMetadata } = require('./lib/media-metadata');
 const { CaptureDateState, identity: dateIdentity } = require('./lib/capture-date-state');
-const { normalizeZone, parseTimestamp, compareCaptures } = require('./lib/capture-dates');
+const { normalizeZone, parseTimestamp } = require('./lib/capture-dates');
+const { GalleryView } = require('./lib/gallery-view');
 const term = require('./term');
 const {
   DATA_DIR,
   assertDirectoryWritable,
   assertSupportedHost,
   assertSupportedNodeVersion,
-  ensurePrivateDirectory,
   getPlatformInfo,
 } = require('./lib/runtime');
 const { CaptureGroups } = require('./lib/capture-groups');
@@ -24,6 +24,7 @@ const { getMetadataTaskStatus } = require('./lib/media-probe');
 const { readJson } = require('./lib/cache-files');
 const { libraryIdentity, requireSeparateStorage, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
+const { FileSessionStore } = require('./lib/file-session-store');
 const { pregenerate, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, getMediaWorkerStatus,
   lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration, probeJpegXr, renderEngineStatus,
   setMediaWorkersPaused, retryFailedRenders, isRenderConcurrency, setRenderConcurrency, MAX_RENDER_WORKERS } = require('./thumbs');
@@ -206,84 +207,6 @@ function validatePassword(password, label = 'password') {
     minLength: MIN_PASSWORD_LENGTH,
     maxLength: MAX_PASSWORD_LENGTH,
   });
-}
-
-class FileSessionStore extends session.Store {
-  constructor(options) {
-    super();
-    this.dir = options.dir;
-    this.ttlMs = options.ttlMs;
-    ensurePrivateDirectory(this.dir);
-    this.pruneTimer = setInterval(() => this.pruneExpired(), 60 * 60 * 1000);
-    this.pruneTimer.unref();
-  }
-
-  sessionFile(sid) {
-    const digest = crypto.createHash('sha256').update(String(sid)).digest('hex');
-    return path.join(this.dir, `${digest}.json`);
-  }
-
-  getExpires(sess) {
-    const cookieExpires = sess && sess.cookie && sess.cookie.expires;
-    const expires = cookieExpires ? new Date(cookieExpires).getTime() : NaN;
-    return Number.isFinite(expires) ? expires : Date.now() + this.ttlMs;
-  }
-
-  get(sid, cb) {
-    fs.readFile(this.sessionFile(sid), 'utf8', (err, raw) => {
-      if (err && err.code === 'ENOENT') return cb(null, null);
-      if (err) return cb(err);
-      try {
-        const row = JSON.parse(raw);
-        if (!row || !row.sess || !Number.isFinite(row.expires) || row.expires < Date.now()) {
-          return this.destroy(sid, () => cb(null, null));
-        }
-        return cb(null, row.sess);
-      } catch {
-        return this.destroy(sid, () => cb(null, null));
-      }
-    });
-  }
-
-  set(sid, sess, cb) {
-    try {
-      writePrivateFileSync(this.sessionFile(sid), JSON.stringify({
-        expires: this.getExpires(sess),
-        sess,
-      }));
-      cb && cb(null);
-    } catch (err) {
-      cb && cb(err);
-    }
-  }
-
-  destroy(sid, cb) {
-    fs.unlink(this.sessionFile(sid), (err) => {
-      if (err && err.code !== 'ENOENT') return cb && cb(err);
-      return cb && cb(null);
-    });
-  }
-
-  touch(sid, sess, cb) {
-    this.set(sid, sess, cb);
-  }
-
-  pruneExpired() {
-    fs.readdir(this.dir, (err, files) => {
-      if (err) return;
-      files.filter(file => file.endsWith('.json')).forEach((file) => {
-        const filePath = path.join(this.dir, file);
-        fs.readFile(filePath, 'utf8', (readErr, raw) => {
-          if (readErr) return;
-          try {
-            const row = JSON.parse(raw);
-            if (row && Number.isFinite(row.expires) && row.expires >= Date.now()) return;
-          } catch {}
-          fs.unlink(filePath, () => {});
-        });
-      });
-    });
-  }
 }
 
 // --- Config ---
@@ -601,28 +524,24 @@ function canonicalCaptureRelPath(fullPath, cfg) {
   return path.relative(capturesReal, fileReal).split(path.sep).join('/');
 }
 
-function resolveSharedFile(row) {
-  if (row.abs_path && typeof row.abs_path === 'string') {
-    if (!path.isAbsolute(row.abs_path)) return null;
-    const fullPath = row.abs_path;
-    if (!ALLOWED_EXT.has(path.extname(fullPath).toLowerCase())) return null;
-    try {
-      const stat = fs.statSync(fullPath);
-      if (!stat.isFile()) return null;
-      const fileReal = fs.realpathSync.native(fullPath);
-      if (row.root_real_path && typeof row.root_real_path === 'string') {
-        if (!path.isAbsolute(row.root_real_path)) return null;
-        const rootReal = fs.realpathSync.native(row.root_real_path);
-        if (!isPathInside(rootReal, fileReal)) return null;
-      } else if (fileReal !== resolveCaptureFile(row.file_path)) {
-        return null;
-      }
-      return fileReal;
-    } catch {
-      return null;
+function resolveSharedSource(row) {
+  const configuredRoot = loadConfig()?.capturesPath;
+  const root = row.abs_path && row.root_real_path ? row.root_real_path : configuredRoot;
+  if (typeof root !== 'string' || !path.isAbsolute(root)) return null;
+  try {
+    const library = libraryIdentity(root);
+    if (row.abs_path && row.root_real_path && root !== library.real) return null;
+    const relative = row.abs_path && row.root_real_path && typeof row.abs_path === 'string'
+      ? path.relative(library.real, row.abs_path) : row.file_path;
+    const source = describeSource(library, relative, { maxRelPathLength: MAX_REL_PATH_LENGTH });
+    if (!source || !ALLOWED_EXT.has(path.extname(source.relative).toLowerCase())) return null;
+    if (row.abs_path) {
+      if (typeof row.abs_path !== 'string' || !path.isAbsolute(row.abs_path)) return null;
+      const provedAbsolute = row.root_real_path ? row.abs_path : fs.realpathSync.native(row.abs_path);
+      if (provedAbsolute !== path.join(library.real, source.relative)) return null;
     }
-  }
-  return resolveCaptureFile(row.file_path);
+    return { library, source };
+  } catch { return null; }
 }
 
 function requireAuth(req, res, next) {
@@ -733,56 +652,7 @@ const captureUrlRevisions = new WeakMap();
 const captureGroups = new CaptureGroups(getCache().lock.path);
 const groupFavoritesPath = path.join(getCache().lock.path, 'group-favorites.json');
 const captureDates = new CaptureDateState(getCache().lock.path);
-const datedViews = new Map();
-let galleryCache;
-function galleryProjection(snapshot, namespace, grouping) {
-  const library = { namespace };
-  const revision = captureGroups.revision;
-  if (galleryCache?.snapshot === snapshot && galleryCache.namespace === library.namespace &&
-      galleryCache.revision === revision && galleryCache.grouping === grouping) return galleryCache.value;
-  const value = captureGroups.project(snapshot, library, grouping);
-  galleryCache = { snapshot, namespace: library.namespace, revision, grouping, value };
-  return value;
-}
-
-function sourceRevision(file, namespace) {
-  if (captureUrlRevisions.has(file)) return captureUrlRevisions.get(file);
-  const revision = digest([namespace, file.path, file.signature]);
-  captureUrlRevisions.set(file, revision);
-  return revision;
-}
-
-function captureView(state, cfg, gallery) {
-  const { games: snapshot, namespace } = state;
-  const zone = normalizeZone(cfg?.captureTimezone ?? '') || '';
-  const grouping = gallery && cfg?.groupCaptures !== false;
-  const pairRevision = grouping ? captureGroups.revision : 0;
-  const key = JSON.stringify([state.revision, zone, grouping, pairRevision, captureDates.revision]);
-  const cached = datedViews.get(Boolean(gallery));
-  if (cached?.snapshot === snapshot && cached.key === key) return cached;
-  const physicalOrGrouped = grouping ? galleryProjection(snapshot, namespace, true).games : snapshot;
-  const games = captureDates.project(physicalOrGrouped, namespace, zone);
-  const raw = new Map(Object.values(snapshot).flat().map(file => [file.path, file]));
-  for (const files of Object.values(games)) {
-    for (const item of files) {
-      item.sourceRevision = sourceRevision(raw.get(item.path), namespace);
-      for (const variant of Object.values(item.variants || {})) {
-        variant.sourceRevision = sourceRevision(raw.get(variant.path), namespace);
-      }
-    }
-  }
-  const items = Object.entries(games).flatMap(([game, files]) => files.map(item => ({ ...item, game }))).sort(compareCaptures);
-  const revision = digest([state.revision, zone, grouping, items]);
-  let physicalTotal = 0;
-  let maxMtime = 0;
-  for (const files of Object.values(snapshot)) {
-    physicalTotal += files.length;
-    if (files.length && files[0].mtime > maxMtime) maxMtime = files[0].mtime;
-  }
-  const view = { snapshot, key, games, items, revision, grouping, physicalTotal, maxMtime };
-  datedViews.set(Boolean(gallery), view);
-  return view;
-}
+const galleryView = new GalleryView(captureDates, captureGroups);
 
 function queueCaptureDates(state = inventory.active) {
   if (state?.status !== 'healthy') return;
@@ -894,7 +764,7 @@ async function renderLibrary(state, { category, limit = PREGENERATE_THUMBS_LIMIT
   const sharedCompanion = relative => shared.has(relative) ? currentCompanion(loadConfig(), relative)?.png : null;
   let remaining;
   if (!category && grouping) {
-    const initial = galleryProjection(snapshot, namespace, true);
+    const initial = galleryView.projectGroups(snapshot, namespace, true);
     const verify = captureGroups.verify(snapshot, library, async file => {
       const existing = lookup(root, file.path, 'thumbnail');
       if (existing) return existing;
@@ -905,7 +775,7 @@ async function renderLibrary(state, { category, limit = PREGENERATE_THUMBS_LIMIT
       (initial.relationships.get(file.path)?.jxr.path === file.path && !shared.has(file.path));
     const [, moreInitial] = await Promise.all([verify, render(skip, sharedCompanion)]);
     if (!currentRoot()) return false;
-    const checked = galleryProjection(snapshot, namespace, loadConfig()?.groupCaptures !== false);
+    const checked = galleryView.projectGroups(snapshot, namespace, loadConfig()?.groupCaptures !== false);
     const morePairs = await render(file => !initial.pending.has(file.path) ||
       checked.pending.has(file.path) ||
       (checked.relationships.get(file.path)?.jxr.path === file.path && !shared.has(file.path)), sharedCompanion);
@@ -1011,7 +881,7 @@ async function renderSharedJpegXrs() {
   if (!paths.size) return;
   const { namespace, mount } = state;
   const currentRoot = () => currentInventory(state, namespace, mount);
-  const projection = galleryProjection(state.stable, namespace, cfg.groupCaptures !== false);
+  const projection = galleryView.projectGroups(state.stable, namespace, cfg.groupCaptures !== false);
   const shared = Object.values(state.stable).flat().filter(file => paths.has(file.path) &&
     (cfg.groupCaptures === false || !projection.pending.has(file.path)));
   await pregenerate({ shared }, root, {
@@ -1274,8 +1144,11 @@ app.post('/login', loginLimiter, requireCsrf, async (req, res) => {
   });
 });
 
-app.post('/logout', requireCsrf, (req, res) => {
-  req.session.destroy(() => res.json({ ok: true }));
+app.post('/logout', requireCsrf, (req, res, next) => {
+  req.session.destroy(err => {
+    if (err) return next(err);
+    res.json({ ok: true });
+  });
 });
 
 app.get('/api/captures', requireAuth, (req, res, next) => {
@@ -1285,7 +1158,7 @@ app.get('/api/captures', requireAuth, (req, res, next) => {
   try {
     const state = await getInventory(shouldForceRefresh(req));
     const cfg = loadConfig();
-    const view = captureView(state, cfg, req.query.view === 'gallery');
+    const view = galleryView.read(state, cfg, req.query.view === 'gallery');
     setInventoryHeaders(res, state, view.revision).json(view.games);
   } catch { res.status(500).json({ error: 'scan failed' }); }
 });
@@ -1298,7 +1171,7 @@ app.get('/api/captures/recent', requireAuth, (req, res, next) => {
   try { state = await getInventory(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
   const gallery = req.query.view === 'gallery';
-  const view = captureView(state, loadConfig(), gallery);
+  const view = galleryView.read(state, loadConfig(), gallery);
   setInventoryHeaders(res, state, view.revision);
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 120));
@@ -1314,7 +1187,7 @@ app.get('/api/captures/version', requireAuth, async (req, res) => {
   try { state = await getInventory(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
   const gallery = req.query.view === 'gallery';
-  const view = captureView(state, loadConfig(), gallery);
+  const view = galleryView.read(state, loadConfig(), gallery);
   setInventoryHeaders(res, state, view.revision);
   res.json({ total: view.items.length, games: Object.keys(view.games).length, maxMtime: view.maxMtime,
     revision: view.revision, library: libraryStatus(state),
@@ -1574,14 +1447,30 @@ app.get('/api/file-meta', requireAuth, fileMetaLimiter, async (req, res) => {
   } catch { res.status(404).json({ error: 'not found' }); }
 });
 
-app.get('/files/*', requireAuth, fileLimiter, (req, res) => {
-  const fullPath = resolveCaptureFile(req.params[0]);
-  if (!fullPath) return res.status(404).send('not found');
-  res.set('Cache-Control', 'private, max-age=3600');
-  if (path.extname(fullPath).toLowerCase() === '.jxr') {
-    res.set('Content-Type', 'image/vnd.ms-photo');
+async function sendOriginal(res, next, library, source) {
+  try {
+    const extension = path.extname(source.relative).toLowerCase();
+    await withPinnedSource(library, source, file => new Promise(resolve => {
+      res.type(extension === '.jxr' ? 'image/vnd.ms-photo' : extension);
+      res.sendFile(file, { cacheControl: false }, err => {
+        if (err) next(err);
+        resolve();
+      });
+    }));
+  } catch {
+    if (!res.headersSent) res.status(404).set('Cache-Control', 'no-store').send('not found');
   }
-  res.sendFile(fullPath);
+}
+
+app.get('/files/*', requireAuth, fileLimiter, (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const library = libraryIdentity(loadConfig().capturesPath);
+    const source = describeSource(library, req.params[0], { maxRelPathLength: MAX_REL_PATH_LENGTH });
+    if (!source || !ALLOWED_EXT.has(path.extname(source.relative).toLowerCase())) return res.status(404).send('not found');
+    res.set('Cache-Control', 'private, max-age=3600');
+    return sendOriginal(res, next, library, source);
+  } catch { return res.status(404).send('not found'); }
 });
 
 function sendDerivative(res, next, file, category, privateView) {
@@ -1597,9 +1486,9 @@ function sendDerivative(res, next, file, category, privateView) {
   });
 }
 
-async function sendJpegXrRendition(res, next, root, relative, privateView) {
+async function sendJpegXrRendition(res, next, root, relative, privateView, authorization) {
   try {
-    const file = lookup(root, relative, 'rendition', { exact: !privateView });
+    const file = lookup(root, relative, 'rendition', { exact: !privateView, ...authorization });
     if (file) return sendDerivative(res, next, file, 'rendition', privateView);
     const cfg = loadConfig();
     const pair = cfg?.capturesPath === root && currentCompanion(cfg, relative);
@@ -1616,7 +1505,7 @@ async function sendJpegXrRendition(res, next, root, relative, privateView) {
           });
         }));
       }
-      const shared = lookupCompanionRendition(root, pair);
+      const shared = lookupCompanionRendition(root, pair, authorization);
       if (shared) return sendDerivative(res, next, shared, 'rendition', false);
     }
     const state = jpegXrStatus(root, relative);
@@ -1663,23 +1552,24 @@ app.post('/api/share', requireAuth, shareLimiter, requireCsrf, (req, res) => {
   res.json({ token, url: cfg.siteUrl ? `${cfg.siteUrl}${relUrl}` : relUrl, expiresAt });
 });
 
+app.use('/s/:token', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
 app.get('/s/:token', publicShareLimiter, (req, res) => {
   const row = getShare(req.params.token);
-  res.set('Cache-Control', 'no-store');
   if (!row) return res.status(404).sendFile(path.join(__dirname, 'public', 'expired.html'));
   res.sendFile(path.join(__dirname, 'public', 'share.html'));
 });
 
-app.get('/s/:token/file', publicShareLimiter, (req, res) => {
+app.get('/s/:token/file', publicShareLimiter, (req, res, next) => {
   const row = getShare(req.params.token);
   if (!row) return res.status(404).send('expired');
-  const fullPath = resolveSharedFile(row);
-  if (!fullPath) return res.status(404).send('not found');
+  const resolved = resolveSharedSource(row);
+  if (!resolved) return res.status(404).send('not found');
   res.set('Cache-Control', 'private, no-store');
-  if (path.extname(fullPath).toLowerCase() === '.jxr') {
-    res.set('Content-Type', 'image/vnd.ms-photo');
-  }
-  res.sendFile(fullPath);
+  return sendOriginal(res, next, resolved.library, resolved.source);
 });
 
 app.get('/s/:token/rendition', (req, res, next) => {
@@ -1687,29 +1577,27 @@ app.get('/s/:token/rendition', (req, res, next) => {
   next();
 }, publicShareLimiter, (req, res, next) => {
   const row = getShare(req.params.token);
-  const fullPath = row && resolveSharedFile(row);
-  if (!fullPath || path.extname(fullPath).toLowerCase() !== '.jxr' ||
-      (row.abs_path && row.abs_path !== fullPath)) return res.status(404).json({ state: 'missing' });
-  const activeRoot = loadConfig()?.capturesPath;
-  for (const root of new Set([activeRoot, row.root_real_path])) {
-    if (!root || !path.isAbsolute(root)) continue;
-    let real;
-    try { real = fs.realpathSync.native(root); }
-    catch { continue; }
-    if (!isPathInside(real, fullPath)) continue;
-    const relative = path.relative(real, fullPath);
-    // Legacy rows only store a relative name. Keep the preview scoped to
-    // that name even if it has since become an in-library symlink.
-    if (!row.abs_path && path.normalize(row.file_path) !== relative) continue;
-    return sendJpegXrRendition(res, next, root, relative, false);
+  const resolved = row && resolveSharedSource(row);
+  if (!resolved || path.extname(resolved.source.relative).toLowerCase() !== '.jxr' ||
+      (!row.abs_path && path.normalize(row.file_path) !== resolved.source.relative)) {
+    return res.status(404).json({ state: 'missing' });
   }
-  return res.status(404).json({ state: 'missing' });
+  let root = resolved.library.real;
+  let library = resolved.library;
+  const activeRoot = loadConfig()?.capturesPath;
+  try {
+    const active = libraryIdentity(activeRoot);
+    if (active.real === library.real) {
+      root = activeRoot;
+      library = active;
+    }
+  } catch { /* The share can remain valid after the active library changes. */ }
+  return sendJpegXrRendition(res, next, root, resolved.source.relative, false, { library, source: resolved.source });
 });
 
 app.get('/s/:token/meta', publicShareLimiter, (req, res) => {
   const row = getShare(req.params.token);
   if (!row) return res.status(404).json({ error: 'expired' });
-  res.set('Cache-Control', 'no-store');
   const ext = path.extname(row.file_path).toLowerCase();
   res.json({
     name: path.basename(row.file_path),
@@ -1719,10 +1607,12 @@ app.get('/s/:token/meta', publicShareLimiter, (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  if (res.headersSent) return next(err);
-  const message = err && err.message ? err.message : 'unknown error';
-  term.logError('http', `${req.method} ${req.originalUrl}: ${message}`);
-  const status = err && Number.isInteger(err.status) && err.status >= 400 ? err.status : 500;
+  if (res.headersSent) { res.destroy(); return; }
+  if (req.originalUrl.startsWith('/s/')) res.set('Cache-Control', 'no-store');
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599 ? err.status : 500;
+  const route = req.route?.path || '(unmatched route)';
+  term.logError('http', `${req.method} ${route}: HTTP ${status}`);
+  if (status === 416 && err.headers?.['Content-Range']) res.set('Content-Range', err.headers['Content-Range']);
   if (req.accepts('json')) return res.status(status).json({ error: 'internal server error' });
   return res.status(status).type('text/plain').send('internal server error');
 });

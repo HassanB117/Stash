@@ -30,25 +30,54 @@ docker run --rm --entrypoint /bin/sh "$image" -ec '
 '
 captures=$(docker volume create)
 state=$(docker volume create)
+if docker run --rm -e PUID=00 "$image" true; then
+  echo 'The entrypoint accepted a zero runtime UID' >&2
+  exit 1
+fi
 # The two lexical paths can expose the same backing directory.
 docker run --rm --entrypoint node -v "$captures:/captures:ro" -v "$captures:/alias:ro" "$image" -e '
   const { libraryIdentity, requireSeparateStorage } = require("./lib/cache-identity");
   require("node:assert/strict").throws(() => requireSeparateStorage(libraryIdentity("/captures"), "/alias"), /separate/);
 '
+docker run --rm --entrypoint sh -v "$state:/app/data" "$image" -ec '
+  ln -s /captures /app/data/media-cache-v2
+'
+docker run --rm -e PUID=12345 -e PGID=12346 -v "$captures:/captures:ro" -v "$state:/app/data" "$image" node -e '
+  const assert = require("node:assert/strict");
+  const fs = require("node:fs");
+  const { getCache } = require("./thumbs");
+  const { libraryIdentity } = require("./lib/cache-identity");
+  assert.equal(process.getuid(), 12345);
+  assert.equal(process.getgid(), 12346);
+  assert.throws(() => getCache().prepare(libraryIdentity("/captures")), /ENOTDIR|ELOOP|symbolic link/);
+  assert.deepEqual(fs.readdirSync("/captures"), []);
+  assert.throws(() => fs.writeFileSync("/captures/write-check", "fixture"), { code: "EROFS" });
+  fs.unlinkSync("/app/data/media-cache-v2");
+'
 docker run --rm --entrypoint /bin/sh -v "$captures:/captures" -v "$state:/app/data" "$image" -ec '
   mkdir -p /captures/Game
   ffmpeg -v error -f lavfi -i testsrc=size=320x240:rate=25 -t 1 -c:v libx264 -pix_fmt yuv420p /captures/Game/clip.mp4
   cp /app/lib/fixtures/jpeg-xr-sdr.jxr /captures/Game/image.jxr
+  cp /app/lib/fixtures/jpeg-xr-scrgb.jxr /captures/Game/hdr.jxr
   printf "%s\n" '\''{"username":"fixture","passwordHash":"fixture-hash","capturesPath":"/legacy/captures","renderMode":"hardware","hardwareDevice":"fixture:unavailable"}'\'' > /app/data/config.json
   printf "%s\n" '\''["Game/image.jxr"]'\'' > /app/data/favorites.json
-  printf "%s\n" '\''{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"file_path":"Game/image.jxr","abs_path":"/legacy/captures/Game/image.jxr","root_real_path":"/legacy/captures","expires_at":4102444800000}}'\'' > /app/data/shares.json
+  node -e '\''
+    const fs = require("node:fs");
+    const shares = {};
+    for (const [key, name] of [["a", "image"], ["b", "hdr"]]) {
+      const file_path = "Game/" + name + ".jxr";
+      shares[key.repeat(64)] = { file_path, abs_path: "/legacy/captures/" + file_path,
+        root_real_path: "/legacy/captures", expires_at: 4102444800000 };
+    }
+    fs.writeFileSync("/app/data/shares.json", JSON.stringify(shares));
+  '\''
   mkdir -p /app/data/thumbs/Game
   ffmpeg -v error -i /captures/Game/clip.mp4 -frames:v 1 -q:v 4 /app/data/thumbs/Game/clip.jpg
   sha256sum /app/data/thumbs/Game/clip.jpg > /app/data/legacy.sha256
   sha256sum /captures/Game/* > /app/data/originals.sha256
 '
 docker run --rm -v "$captures:/captures:ro" -v "$state:/app/data" "$image" \
-  node scripts/relocate-library.js --captures /captures --apply | grep -F 'Shares remapped: 1.'
+  node scripts/relocate-library.js --captures /captures --apply | grep -F 'Shares remapped: 2.'
 
 verify_runtime() {
   uid=$1
@@ -61,9 +90,10 @@ verify_runtime() {
     if [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] &&
       docker exec --user "$uid:$gid" "$container" sh -ec '
         set -- /app/data/media-cache-v2/thumbnail/[0-9a-f]*/output.jpg
-        test "$#" = 2 && test -s "$1" && test -s "$2" &&
-        test -s /app/data/media-cache-v2/preview/[0-9a-f]*/output.mp4 &&
-        test -s /app/data/media-cache-v2/rendition/[0-9a-f]*/output.jpg
+        test "$#" = 3 && test -s "$1" && test -s "$2" && test -s "$3" &&
+        test -s /app/data/media-cache-v2/preview/[0-9a-f]*/output.mp4 || exit 1
+        set -- /app/data/media-cache-v2/rendition/[0-9a-f]*/output.jpg
+        test "$#" = 2 && test -s "$1" && test -s "$2"
       '; then
       ready=true
       break
@@ -85,6 +115,7 @@ verify_runtime() {
   ' verify-identity "$uid" "$gid"
   docker exec --user "$uid:$gid" "$container" sh -ec '
     test -w /app/data && test -r /captures/Game/image.jxr
+    test "$(stat -c %a /app/data)" = 700
     sha256sum -c /app/data/originals.sha256
     sha256sum -c /app/data/legacy.sha256
     grep -q "legacy-v1/" /app/data/media-cache-v2/thumbnail/*/record.json
@@ -92,11 +123,22 @@ verify_runtime() {
     grep -q "/captures/Game/image.jxr" /app/data/shares.json
     test -s /app/data/session.secret
     node --input-type=module -e "
+      const { default: assert } = await import(\"node:assert/strict\");
+      const { execFileSync } = await import(\"node:child_process\");
       const { readFile } = await import(\"node:fs/promises\");
-      const token = \"a\".repeat(64);
-      const response = await fetch(\"http://127.0.0.1:7117/s/\" + token + \"/file\");
-      if (!response.ok || !Buffer.from(await response.arrayBuffer()).equals(await readFile(\"/captures/Game/image.jxr\"))) {
-        throw new Error(\"Relocated share did not return the original JPEG XR\");
+      for (const [key, name, width, height] of [[\"a\", \"image\", 32, 24], [\"b\", \"hdr\", 640, 360]]) {
+        const url = \"http://127.0.0.1:7117/s/\" + key.repeat(64);
+        const original = await fetch(url + \"/file\");
+        assert.equal(original.status, 200);
+        assert.deepEqual(Buffer.from(await original.arrayBuffer()), await readFile(\"/captures/Game/\" + name + \".jxr\"));
+        const rendition = await fetch(url + \"/rendition\");
+        assert.equal(rendition.status, 200);
+        assert.equal(rendition.headers.get(\"content-type\"), \"image/jpeg\");
+        assert.match(rendition.headers.get(\"cache-control\"), /no-store/);
+        const jpeg = Buffer.from(await rendition.arrayBuffer());
+        const probed = execFileSync(\"ffprobe\", [\"-v\", \"error\", \"-show_entries\", \"stream=width,height\", \"-of\", \"json\", \"pipe:0\"],
+          { input: jpeg, timeout: 15000, maxBuffer: 65536 });
+        assert.deepEqual(JSON.parse(probed).streams[0], { width, height });
       }
     "
   '

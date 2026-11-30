@@ -9,7 +9,7 @@ validate_id() {
   name="$1"
   value="$2"
   case "$value" in
-    ''|*[!0-9]*|0)
+    ''|*[!0-9]*|0*)
       echo "[entrypoint] $name must be a positive numeric ID; received '$value'" >&2
       exit 64
       ;;
@@ -33,7 +33,7 @@ fi
 add_device_group() {
   device_gid="$1"
   case "$device_gid" in
-    ''|*[!0-9]*) return ;;
+    ''|*[!0-9]*|0*) return ;;
   esac
   group_name="$(awk -F: -v gid="$device_gid" '$3 == gid { print $1; exit }' /etc/group)"
   if [ -z "$group_name" ]; then
@@ -61,15 +61,17 @@ mkdir -p "$state_dir"
 owner_marker="$state_dir/.stash-owner"
 desired_owner="$stash_uid:$stash_gid"
 recorded_owner=""
-if [ -f "$owner_marker" ]; then
+if [ -f "$owner_marker" ] && [ ! -L "$owner_marker" ]; then
   recorded_owner="$(head -n 1 "$owner_marker" 2>/dev/null || true)"
 fi
 actual_owner="$(stat -c '%u:%g' "$state_dir" 2>/dev/null || true)"
 if [ "$recorded_owner" != "$desired_owner" ] || [ "$actual_owner" != "$desired_owner" ]; then
   echo "[entrypoint] preparing $state_dir for $desired_owner"
-  chown -R "$stash_uid:$stash_gid" "$state_dir"
-  printf '%s\n' "$desired_owner" > "$owner_marker"
-  chown "$stash_uid:$stash_gid" "$owner_marker"
+  chown -hR "$stash_uid:$stash_gid" "$state_dir"
+  owner_tmp=$(mktemp "$state_dir/.stash-owner.XXXXXX")
+  printf '%s\n' "$desired_owner" > "$owner_tmp"
+  chown -h "$stash_uid:$stash_gid" "$owner_tmp"
+  mv -fT "$owner_tmp" "$owner_marker"
 fi
 chmod 700 "$state_dir"
 

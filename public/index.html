@@ -111,7 +111,13 @@
         <div class="drilldown-title" id="drilldownTitle"></div>
         <div class="drilldown-count" id="drilldownCount" aria-live="polite"></div>
       </div>
-      <section tabindex="-1" class="media-scroll" id="drilldownGrid" aria-live="polite"></section>
+      <div class="media-scroll" id="drilldownScroll">
+        <section tabindex="-1" id="drilldownGrid" aria-live="polite"></section>
+        <div class="gallery-footer">
+          <button type="button" class="brand-button" id="drilldownMoreBtn" hidden>Load more</button>
+          <span id="drilldownShownCount" role="status"></span>
+        </div>
+      </div>
     </div>
 
   </div>

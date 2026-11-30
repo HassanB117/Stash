@@ -1124,7 +1124,7 @@ button.ghost:hover {
 
   /* Starred + drilldown grids: pad for tab bar */
   #starredGrid,
-  #drilldownGrid {
+  #drilldownScroll {
     padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px);
   }
 

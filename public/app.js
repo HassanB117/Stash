@@ -4,6 +4,9 @@
   let currentVariant = null;
   let groupFavorites = Object.create(null);
   let currentDrillGame = null;
+  let drilldownItems = [];
+  let drilldownShown = 0;
+  const drilldownDays = new Map();
   let favorites = new Set();
   let siteUrl = '';
   const metaCache = new Map();
@@ -40,6 +43,7 @@
   }, { rootMargin: '200px' });
 
   const RECENT_PAGE_SIZE = 120;
+  const GAME_PAGE_SIZE = 120;
 
   function $(id) { return document.getElementById(id); }
   function withRefreshParam(url, force) {
@@ -100,6 +104,13 @@
   var gamesLibrary  = $('gamesLibrary');
   var gameDrilldown = $('gameDrilldown');
   var drilldownGrid = $('drilldownGrid');
+  const drilldownMore = $('drilldownMoreBtn');
+
+  drilldownMore.addEventListener('click', () => {
+    const start = drilldownShown;
+    renderDrilldownPage(start, start + GAME_PAGE_SIZE);
+    drilldownGrid.querySelector(`[data-index="${start}"] .tile-open`)?.focus();
+  });
 
   function showLibrary() {
     tabGames.setAttribute('aria-current', 'page');
@@ -110,6 +121,7 @@
   }
 
   function showDrilldown(game, focus = true) {
+    const limit = game === currentDrillGame ? Math.max(GAME_PAGE_SIZE, drilldownShown) : GAME_PAGE_SIZE;
     currentDrillGame = game;
     for (const link of $('recentGameLinks').children) {
       if (link.dataset.game === game) {
@@ -121,10 +133,13 @@
     gameDrilldown.hidden = false;
     var dn = (gameMeta[game] && gameMeta[game].displayName) || game;
     $('drilldownTitle').textContent = dn;
-    var items = allCaptures[game] || [];
-    $('drilldownCount').textContent = items.length + (items.length === 1 ? ' capture' : ' captures');
-    renderDrilldownGrid(game, items);
-    if (focus) $('backToGames').focus({ preventScroll: true });
+    drilldownItems = gameItems(game);
+    $('drilldownCount').textContent = drilldownItems.length + (drilldownItems.length === 1 ? ' capture' : ' captures');
+    renderDrilldownPage(0, limit);
+    if (focus) {
+      $('drilldownScroll').scrollTop = 0;
+      $('backToGames').focus({ preventScroll: true });
+    }
   }
 
   $('backToGames').addEventListener('click', () => {
@@ -498,32 +513,53 @@
     renderCollection($('starredGrid'), items, 'No starred captures yet', 'Star a capture to see it here.');
   }
 
-  function renderDrilldownGrid(game, rawItems) {
-    const items = rawItems.map(file => ({ ...file, game })).sort(compareCaptureDates);
-    renderCollection(drilldownGrid, items, 'No captures yet', 'New captures for this game will appear here.');
+  function gameItems(game) {
+    return (allCaptures[game] || []).map(file => ({ ...file, game })).sort(compareCaptureDates);
   }
 
-  function renderCollection(container, items, title, message) {
+  function renderDrilldownPage(start, limit) {
+    drilldownShown = Math.min(limit, drilldownItems.length);
+    renderCollection(drilldownGrid, drilldownItems, 'No captures yet', 'New captures for this game will appear here.', {
+      start, end: drilldownShown, sections: drilldownDays,
+    });
+    drilldownMore.hidden = drilldownShown >= drilldownItems.length;
+    $('drilldownShownCount').textContent = drilldownMore.hidden ? '' :
+      drilldownShown + ' of ' + drilldownItems.length + ' captures loaded';
+  }
+
+  function renderCollection(container, items, title, message, { start = 0, end = items.length, sections = new Map() } = {}) {
     const focusedPath = container.contains(document.activeElement) && document.activeElement.closest('[data-library-key]')?.dataset.libraryKey;
     const oldIndex = document.activeElement.closest('[data-index]')?.dataset.index;
     const focusStar = document.activeElement.classList.contains('tile-star');
-    container.querySelectorAll('[data-dur-badge]').forEach(badge => durObserver && durObserver.unobserve(badge));
-    container.replaceChildren();
+    if (!start) {
+      container.querySelectorAll('[data-dur-badge]').forEach(badge => durObserver && durObserver.unobserve(badge));
+      container.replaceChildren();
+      sections.clear();
+    }
     const days = new Map();
+    const added = [];
     const format = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: captureTimezone || undefined });
-    items.forEach((item, index) => {
+    for (let index = start; index < end; index++) {
+      const item = items[index];
       const day = format.format(item.capturedAt ?? item.mtime);
       if (!days.has(day)) days.set(day, []);
       days.get(day).push(renderTileHTML(item, index));
-    });
+    }
     for (const [day, tiles] of days) {
-      const section = createCaptureDay(container, day);
-      section.querySelector('.capture-grid').innerHTML = tiles.join('');
-      section.querySelector('.day-heading span').textContent = tiles.length + (tiles.length === 1 ? ' capture' : ' captures');
+      const section = sections.get(day) || createCaptureDay(container, day);
+      sections.set(day, section);
+      const sectionGrid = section.querySelector('.capture-grid');
+      const previousTile = sectionGrid.lastElementChild;
+      sectionGrid.insertAdjacentHTML('beforeend', tiles.join(''));
+      for (let tile = previousTile ? previousTile.nextElementSibling : sectionGrid.firstElementChild; tile; tile = tile.nextElementSibling) {
+        added.push(tile);
+      }
+      const count = sectionGrid.childElementCount;
+      section.querySelector('.day-heading span').textContent = count + (count === 1 ? ' capture' : ' captures');
     }
     if (!items.length) container.innerHTML = renderEmptyState(title, message);
-    attachTileEvents(container, items);
-    if (focusedPath) {
+    attachTileEvents(container, items, added);
+    if (!start && focusedPath) {
       const tiles = [...container.querySelectorAll('[data-library-key]')];
       const tile = tiles.find(el => el.dataset.libraryKey === focusedPath) || tiles[Math.min(Number(oldIndex), tiles.length - 1)];
       (tile?.querySelector(focusStar ? '.tile-star' : '.tile-open') || container).focus({ preventScroll: true });
@@ -560,8 +596,8 @@
       '" aria-pressed="' + starred + '" aria-label="Star ' + safeName + '">' + libraryIcon('Star') + '</button></article>';
   }
 
-  function attachTileEvents(container, items) {
-    container.querySelectorAll('.tile, .capture-tile').forEach(function (tile) {
+  function attachTileEvents(container, items, tiles = container.querySelectorAll('.tile, .capture-tile')) {
+    tiles.forEach(function (tile) {
       if (tile.dataset.tileBound) return;
       tile.dataset.tileBound = '1';
       var idx  = parseInt(tile.dataset.index, 10);
@@ -619,15 +655,9 @@
       }
       const opener = tile.querySelector('.tile-open') || tile;
       opener.addEventListener('click', () => openLightbox(item, container === grid ? timeline.items() : items, idx, container.id, opener));
-
+      const badge = durObserver && tile.querySelector('[data-dur-badge]');
+      if (badge) durObserver.observe(badge);
     });
-    if (durObserver) {
-      container.querySelectorAll('[data-dur-badge]').forEach(function (b) {
-        if (b.dataset.durObserved) return;
-        b.dataset.durObserved = '1';
-        durObserver.observe(b);
-      });
-    }
   }
 
 
@@ -751,7 +781,7 @@
     lightboxOrigin = origin;
     currentItem = item;
     // Keep navigation stable until a complete refresh reconciles this viewer.
-    lightboxQueue = queue ? queue.slice() : [];
+    if (queue !== lightboxQueue) lightboxQueue = queue ? queue.slice() : [];
     lightboxIndex = (idx !== undefined) ? idx : -1;
 
     const variant = $('lbVariant');
@@ -787,9 +817,7 @@
     if (!currentItem || !currentVariant) return;
     let queue = timeline.items();
     if (lightboxOrigin === 'starredGrid') queue = starredItems();
-    if (lightboxOrigin === 'drilldownGrid') {
-      queue = (allCaptures[currentItem.game] || []).map(item => ({ ...item, game: currentItem.game }));
-    }
+    if (lightboxOrigin === 'drilldownGrid') queue = gameItems(currentItem.game);
     const index = queue.findIndex(item => (item.variants ? Object.values(item.variants) : [item])
       .some(file => file.path === currentVariant.path && file.sourceRevision === currentVariant.sourceRevision));
     if (index < 0) return;

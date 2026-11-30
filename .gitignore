@@ -5,4 +5,3 @@ data/
 .env.*
 !.env.example
 testwrite
-CHANGELOG.md

@@ -16,15 +16,17 @@ jobs:
         node: [22, 24]
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
       - name: Install Linux media tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg build-essential curl
+          sudo apt-get install -y --no-install-recommends ffmpeg build-essential curl util-linux
           sh scripts/build-jpeg-xr.sh "$RUNNER_TEMP/stash-jpeg-xr"
           echo "$RUNNER_TEMP/stash-jpeg-xr/bin" >> "$GITHUB_PATH"
       - run: npm ci
@@ -45,13 +47,15 @@ jobs:
             platform: linux/arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Validate Compose
         run: |
           docker compose config --quiet
           docker compose -f docker-compose.yml -f docker-compose.nvidia.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.vaapi.yml config --quiet
       - name: Build Linux image
-        run: docker build --platform "${{ matrix.platform }}" -t stash:ci .
+        run: docker build --pull --platform "${{ matrix.platform }}" -t stash:ci .
       - name: Verify media, privileges and state persistence
-        run: sh scripts/docker-smoke.sh stash:ci
+        run: sh scripts/docker-smoke.sh stash:ci "${{ matrix.platform }}"

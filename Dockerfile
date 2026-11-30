@@ -13,7 +13,7 @@ FROM node:24-trixie-slim
 LABEL org.opencontainers.image.source=https://github.com/HassanB117/Stash
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg gosu mesa-va-drivers passwd && \
+    apt-get install -y --no-install-recommends ffmpeg gosu mesa-va-drivers passwd util-linux && \
     if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
       apt-get install -y --no-install-recommends intel-media-va-driver; \
     fi && \

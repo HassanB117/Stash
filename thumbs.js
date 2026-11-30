@@ -53,7 +53,8 @@ function runFfmpeg(args, timeoutMs) {
   return new Promise((resolve, reject) => {
     execFile('ffmpeg', args, {
       timeout: timeoutMs,
-      maxBuffer: 10 * 1024 * 1024,
+      killSignal: 'SIGKILL',
+      maxBuffer: 256 * 1024,
     }, (err, _stdout, stderr) => {
       if (!err) return resolve();
       reject(new Error(formatProcessError('ffmpeg', err, stderr), { cause: err }));
@@ -290,11 +291,18 @@ async function pickVideoEncodeArgs() {
 
 // ── Image thumbs ──────────────────────────────────────────────────────
 
+const videoInputFormats = 'mov,matroska,webm';
+const imageInputFormats = 'jpeg_pipe,mjpeg,png_pipe,webp_pipe,gif,image2,mov,avif,heif';
+
+function mediaInputArgs(formats, src) {
+  return ['-filter_threads', '1', '-protocol_whitelist', 'file', '-format_whitelist', formats,
+    '-max_pixels', '67108864', '-max_alloc', '134217728', '-threads', '2', '-i', src];
+}
+
 async function makeImageThumb(src, dest) {
   await runFfmpeg([
     '-hide_banner', '-loglevel', 'error',
-    '-protocol_whitelist', 'file',
-    '-i', src,
+    ...mediaInputArgs(imageInputFormats, src),
     '-vf', THUMB_SCALE_FILTER,
     '-frames:v', '1',
     '-q:v', '4',
@@ -310,7 +318,7 @@ function runVideoThumbFfmpeg(src, dest, seekSeconds) {
   const args = ['-hide_banner', '-loglevel', 'error'];
   if (seekSeconds > 0) args.push('-ss', String(seekSeconds));
   args.push(
-    '-protocol_whitelist', 'file', '-i', src,
+    ...mediaInputArgs(videoInputFormats, src),
     '-frames:v', '1',
     '-vf', THUMB_SCALE_FILTER,
     '-q:v', '4',
@@ -337,7 +345,7 @@ function buildPreviewArgs(src, dest, choice) {
   return [
     '-hide_banner', '-loglevel', 'error',
     ...choice.inputArgs,
-    '-protocol_whitelist', 'file', '-i', src,
+    ...mediaInputArgs(videoInputFormats, src),
     '-t', '2',
     '-vf', choice.filter,
     ...choice.args,
@@ -414,18 +422,21 @@ async function maintainCache(root, canClean) {
   } });
 }
 
-function lookup(root, relative, category, { exact = false } = {}) {
-  const library = libraryIdentity(root);
+function matchesAuthorizedSource(actual, expected) {
+  return !expected || actual.relative === expected.relative && actual.signature.join('/') === expected.signature.join('/');
+}
+
+function lookup(root, relative, category, { exact = false, library = libraryIdentity(root), source } = {}) {
   getCache().prepare(library);
   const entry = entryFor(library, relative, category);
-  if (!entry || (exact && entry.source.relative !== relative)) return null;
+  if (!entry || (exact && entry.source.relative !== relative) || !matchesAuthorizedSource(entry.source, source)) return null;
   return getCache().open(entry);
 }
 
-function lookupCompanionRendition(root, pair) {
-  const library = libraryIdentity(root);
+function lookupCompanionRendition(root, pair, { library = libraryIdentity(root), source: authorized } = {}) {
   const source = describeSource(library, pair.jxr.path);
-  if (!source || source.relative !== pair.jxr.path || source.signature.join('/') !== pair.jxr.signature.join('/')) return null;
+  if (!source || source.relative !== pair.jxr.path || source.signature.join('/') !== pair.jxr.signature.join('/') ||
+      !matchesAuthorizedSource(source, authorized)) return null;
   return getCache().open(cacheEntry(source, 'rendition', { companion: pair.png }));
 }
 
