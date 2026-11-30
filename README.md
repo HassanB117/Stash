@@ -80,4 +80,4 @@ npm run smoke:media -- --require-jpeg-xr
 docker compose config --quiet
 ~~~
 
-[Changelog](CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap and verification results](docs/2.0.0%20roadmap.md) · [Contributor instructions](AGENTS.md)
+[Changelog](docs/2.0.0%20CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap and verification results](docs/2.0.0%20ROADMAP.md) · [Contributor instructions](AGENTS.md)

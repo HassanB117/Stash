@@ -2,8 +2,8 @@
 
 ## Start here
 
-- Read [2.0.0 roadmap](docs/2.0.0%20roadmap.md) and [Architecture](docs/ARCHITECTURE.md) before implementation. Follow the current authorized scope and acceptance criteria. Phases 0 through 6 are complete. Phase 7 is implemented and verified locally. Begin Phase 8 after the user explicitly approves it.
-- Update `docs/2.0.0 roadmap.md` immediately after each implemented and verified task. Include the test command, fixture, result, or CI link. Keep child tasks and acceptance checks visible, recalculate progress, and check a parent only when its children and acceptance criteria pass. Document decisions, blockers, skipped coverage, and measured results.
+- Read [2.0.0 roadmap](docs/2.0.0%20ROADMAP.md) and [Architecture](docs/ARCHITECTURE.md) before implementation. Follow the current authorized scope and acceptance criteria. Phases 0 through 6 are complete. Phase 7 is implemented and verified locally. Begin Phase 8 after the user explicitly approves it.
+- Update `docs/2.0.0 ROADMAP.md` immediately after each implemented and verified task. Include the test command, fixture, result, or CI link. Keep child tasks and acceptance checks visible, recalculate progress, and check a parent only when its children and acceptance criteria pass. Document decisions, blockers, skipped coverage, and measured results.
 - Obtain explicit approval before committing, pushing, or publishing release changes. Prepare version references only at the authorized and verified release stage.
 
 ## Project conventions
