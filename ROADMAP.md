@@ -1,8 +1,8 @@
 # Stash v2.0.0 — Library Reliability Update
 
-- **Release status** — Phases 0 through 5 are complete. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 35 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 6 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 5 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46374139502).
+- **Release status** — Phases 0 through 6 are complete. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 39 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 7 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 6 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46376984406).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v2.0.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -221,17 +221,23 @@ Headless Edge verified scroll anchors, focused tiles, loaded pages and deduplica
 
 ## Phase 7 — Extended media metadata
 
-- [ ] **7.1 Expose measured video metadata.**
-  - [ ] Return original filename, bytes, duration, resolution, average and nominal frame rates, video codec and stream bitrate, container, pixel format, bit depth, color space, primaries, transfer, and evidence-based HDR classification.
-  - [ ] Return audio codec, channels, and sample rate where available. Verify variable frame rate, no-audio clips, malformed media, and absent fields.
-- [ ] **7.2 Expose measured image metadata.**
-  - [ ] Return filename, bytes, resolution, format, bit depth, color profile, dynamic range when known, available embedded creation metadata, effective date and source, and companion variants.
-  - [ ] Verify partial results for missing tags or tools and use only source evidence for original-media properties.
-- [ ] **7.3 Cache and deduplicate probes.**
-  - [ ] Coalesce concurrent requests by current source signature, cap process count and cache memory, invalidate changed files, and retry failures later. Keep ordinary gallery listing independent of FFprobe latency.
-  - [ ] Measure repeated probe rates and use durable metadata only where justified by restart cost and state size.
-- [ ] **7.4 Expand the lightbox information panel.**
-  - [ ] Show basic metadata by default with expandable technical fields. Verify keyboard and mobile layouts, stale-response protection on navigation, and missing-field behavior.
+- [x] **7.1 Expose measured video metadata.**
+  - [x] Return original filename, bytes, duration, resolution, average and nominal frame rates, video codec and stream bitrate, container, pixel format, bit depth, color space, primaries, transfer, and evidence-based HDR classification.
+  - [x] Return audio codec, channels, and sample rate where available. Verify variable frame rate, no-audio clips, malformed media, and absent fields.
+- [x] **7.2 Expose measured image metadata.**
+  - [x] Return filename, bytes, resolution, format, bit depth, color profile, dynamic range when known, available embedded creation metadata, effective date and source, and companion variants.
+  - [x] Verify partial results for missing tags or tools and use only source evidence for original-media properties.
+- [x] **7.3 Cache and deduplicate probes.**
+  - [x] Coalesce concurrent requests by current source signature, cap process count and cache memory, invalidate changed files, and retry failures later. Keep ordinary gallery listing independent of FFprobe latency.
+  - [x] Measure repeated probe rates and use durable metadata only where justified by restart cost and state size.
+- [x] **7.4 Expand the lightbox information panel.**
+  - [x] Show basic metadata by default with expandable technical fields. Verify keyboard and mobile layouts, stale-response protection on navigation, and missing-field behavior.
+
+The focused suite verifies variable-rate MP4, a silent clip, AAC audio, PNG, linear scRGB JPEG XR, malformed media, and missing fields. In a repeated-request fixture, 32 concurrent reads of one signature plus a warm read ran one probe. A changed signature ran a new probe and a failed probe retried after 30 seconds. Keep metadata in memory given the bounded targeted reads and no measured need for durable state.
+
+Headless Edge verified the basic summary and keyboard disclosure, mobile panel bounds at 390 × 844, basic fallback for a malformed original, and a delayed response discarded after lightbox navigation. The packaged Docker smoke passed with original capture and cache checksums and an existing relocated share.
+
+`npm run verify` passed 56/56 on Linux amd64 with Node 22 and 24 and on emulated ARM64 with Node 24.
 
 ## Phase 8 — Background tasks dashboard
 

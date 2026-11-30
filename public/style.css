@@ -2253,3 +2253,25 @@ main.grid > .tile > video {
   background: #352a19;
   font-size: 0.875rem;
 }
+
+.lb-technical summary { cursor: pointer; color: var(--accent); }
+.lb-technical-panel {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(100% + 6px);
+  z-index: 2;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(50dvh, 420px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #45515c;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.lb-technical-panel p:empty { display: none; }
+.lb-technical-panel dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 4px 12px; }
+.lb-technical-panel dd { margin: 0; overflow-wrap: anywhere; }

@@ -6,7 +6,7 @@
   let currentDrillGame = null;
   let favorites = new Set();
   let siteUrl = '';
-  let metaCache = {};
+  const metaCache = new Map();
   let recentItems = [];
   let recentTotal = 0;
   let physicalTotal = 0;
@@ -33,15 +33,10 @@
       var p = badge.dataset.durPath;
       const key = badge.dataset.durRevision;
       if (!p || !key) return;
-      if (metaCache[key] !== undefined) {
-        var mc = metaCache[key];
-        if (mc && mc.duration) setDurationBadge(badge, mc.duration);
-        return;
-      }
-      fetch('/api/file-meta?path=' + encodeURIComponent(p))
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (m) { metaCache[key] = m; if (m && m.duration) setDurationBadge(badge, m.duration); })
-        .catch(function () {});
+      requestMetadata(p, key).then(meta => {
+        if (meta?.duration) setDurationBadge(badge, meta.duration);
+      });
+
     });
   }, { rootMargin: '200px' });
 
@@ -862,6 +857,7 @@
     $('lbDownload').hidden = !/\.jxr$/i.test(currentVariant.path) && !item.groupId;
     updateLightboxInfo(item);
     updateNavArrows();
+    if ($('lbTechnical').open) fetchFileMeta(currentVariant);
   }
 
   function showVariant(variant) {
@@ -886,6 +882,9 @@
     $('lbName').textContent = variant.name;
     $('lbDetail').hidden = true;
     $('lbMetaSep2').hidden = true;
+    $('lbTechnical').open = false;
+    $('lbTechnicalFields').replaceChildren();
+    $('lbTechnicalStatus').textContent = 'Reading original metadata…';
     fetchFileMeta(variant);
   }
 
@@ -920,22 +919,66 @@
     lightboxIndex = -1;
   }
 
+  function requestMetadata(path, key) {
+    const cached = metaCache.get(key);
+    if (cached?.until > Date.now()) return cached.promise;
+    const entry = { until: Infinity };
+    entry.promise = fetch('/api/file-meta?path=' + encodeURIComponent(path))
+      .then(response => response.ok ? response.json() : null)
+      .then(meta => meta?.sourceRevision === key ? meta : null)
+      .catch(() => null)
+      .then(meta => {
+        if (!meta?.metadataAvailable) entry.until = Date.now() + 30000;
+        return meta;
+      });
+    metaCache.delete(key);
+    metaCache.set(key, entry);
+    if (metaCache.size > 500) metaCache.delete(metaCache.keys().next().value);
+    return entry.promise;
+  }
+
   async function fetchFileMeta(file) {
     const key = file.sourceRevision;
-    if (metaCache[key] === undefined) {
-      try {
-        const res = await fetch('/api/file-meta?path=' + encodeURIComponent(file.path));
-        metaCache[key] = res.ok ? await res.json() : null;
-      } catch { metaCache[key] = null; }
-    }
-    const m = metaCache[key];
-    if (!m || currentVariant?.sourceRevision !== key) return;
-    var parts = [m.size];
-    if (m.dimensions) parts.push(m.dimensions);
-    if (m.duration) parts.push(m.duration);
+    const m = await requestMetadata(file.path, key);
+    if (currentVariant?.sourceRevision !== key) return;
+    $('lbTechnicalStatus').textContent = !m ? 'Original metadata is unavailable.' :
+      m.metadataAvailable ? '' : 'Only basic file details are available.';
+    if (!m) return;
+    const resolution = m.width && m.height ? m.width + ' × ' + m.height : '';
+    const parts = [m.size, resolution, m.duration].filter(Boolean);
     $('lbDetail').textContent = parts.join(' · ');
     $('lbDetail').hidden = false;
     $('lbMetaSep2').hidden = false;
+
+    const rate = value => value && Number(value.toFixed(3)) + ' fps';
+    const bitrate = value => value && Math.round(value / 1000).toLocaleString() + ' kbps';
+    const audio = m.audio;
+    const embedded = m.embeddedCreation;
+    const fields = [
+      ['Original', m.filename], ['Size', m.bytes?.toLocaleString() + ' bytes'], ['Resolution', resolution],
+      ['Format', m.format || m.container], ['Video codec', m.type === 'video' && m.codec], ['Duration', m.duration],
+      ['Average frame rate', rate(m.averageFrameRate)], ['Nominal frame rate', rate(m.nominalFrameRate)],
+      ['Video stream bitrate', bitrate(m.streamBitrate)], ['Container bitrate', bitrate(m.containerBitrate)],
+      ['Pixel format', m.pixelFormat], ['Bit depth', m.bitDepth], ['Color profile', m.colorProfile],
+      ['Color space', m.colorSpace], ['Color primaries', m.colorPrimaries], ['Transfer', m.colorTransfer],
+      ['Dynamic range', m.dynamicRange], ['Audio codec', audio?.codec], ['Audio channels', audio?.channels],
+      ['Audio sample rate', audio?.sampleRate && audio.sampleRate.toLocaleString() + ' Hz'],
+      ['Embedded creation date', embedded && [embedded.value, embedded.offset, embedded.source].filter(Boolean).join(' · ')],
+      ['Capture date', Number.isFinite(currentVariant.capturedAt ?? m.capturedAt) &&
+        dateLine(currentVariant.capturedAt ?? m.capturedAt, captureTimezone || 'UTC')],
+      ['Date source', dateSourceLabel(currentVariant.dateSource || m.dateSource)],
+      ['Original variants', m.variants?.map(variant => variant.name).join(', ')],
+    ];
+    const list = $('lbTechnicalFields');
+    list.replaceChildren();
+    for (const [label, value] of fields) {
+      if (!value) continue;
+      const term = document.createElement('dt');
+      const detail = document.createElement('dd');
+      term.textContent = label;
+      detail.textContent = value;
+      list.append(term, detail);
+    }
   }
 
   function describeDate(details) {
@@ -1054,6 +1097,10 @@
       if (dateModal.classList.contains('open'))          closeDateEditor();
       else if (shareModal.classList.contains('open'))    closeDialog(shareModal);
       else if (settingsModal.classList.contains('open')) closeDialog(settingsModal);
+      else if (lightbox.classList.contains('open') && $('lbTechnical').open) {
+        $('lbTechnical').open = false;
+        $('lbTechnical').querySelector('summary').focus();
+      }
       else if (lightbox.classList.contains('open'))      closeLightbox();
       else if (currentDrillGame)                         showLibrary();
       return;
@@ -1061,7 +1108,7 @@
     // ←/→ always navigate items; j/l seek video ±5s; space/k play-pause; m mute; f fullscreen
     if (!lightbox.classList.contains('open') || shareModal.classList.contains('open') || dateModal.classList.contains('open')) return;
     var activeTag = document.activeElement && document.activeElement.tagName;
-    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || activeTag === 'SUMMARY') return;
     var vid = lbContent.querySelector('.vplayer-video');
     if (e.key === 'ArrowLeft')  { e.preventDefault(); navigateLightbox(-1); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); navigateLightbox(+1); return; }

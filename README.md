@@ -218,6 +218,14 @@ still download the original they were created for. A JPEG XR share can show a
 generated JPEG from a verified companion. Its preview is prepared by background
 work, so a new share may show a pending state briefly.
 
+### Original media details
+
+The lightbox shows size, dimensions when available, and clip duration. Open
+**Details** to see codecs, frame rates, audio, color information and capture
+date evidence. When you switch formats in a grouped capture, Details follows
+the selected original. Stash leaves fields blank when the original provides
+insufficient evidence, and still shows basic file details when probing fails.
+
 ### Capture dates
 
 Stash sorts Recent, Games and Starred by capture date, using a manual correction,

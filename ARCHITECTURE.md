@@ -249,6 +249,22 @@ browser keeps loaded Recent depth, deduplicates pages against one revision,
 restores its scroll anchor and focus where the item still exists, and updates
 lightbox navigation without replacing an active media element.
 
+## Implemented Phase 7 original media details
+
+`lib/media-metadata.js` reads original-media properties through the existing
+bounded FFprobe pool and the JPEG XR header inspector. Stream and container
+rates are represented separately. PQ and HLG labels follow explicit transfer
+signaling. Linear scRGB identifies the encoding without asserting the pixel
+range. The authenticated API preserves its formatted size, dimensions and
+duration fields and adds typed metadata, date evidence and verified variants.
+
+Probe requests coalesce by library, relative path, and physical source
+signature. The in-memory cache is bounded by `FILE_META_CACHE_LIMIT` and
+retries failed probes after 30 seconds. Capture dates and relationships are
+resolved from current state and the original is checked again before responding.
+The gallery listing remains independent of probing. The lightbox rejects a
+response if it belongs to another original or physical revision.
+
 ## Expected file changes
 
 | Likely existing files | Planned responsibility |

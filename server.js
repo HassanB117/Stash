@@ -6,7 +6,7 @@ const helmet = require('helmet');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { probeMedia } = require('./lib/media-probe');
+const { MetadataCache, readMetadata } = require('./lib/media-metadata');
 const { CaptureDateState, identity: dateIdentity } = require('./lib/capture-date-state');
 const { normalizeZone, parseTimestamp, compareCaptures } = require('./lib/capture-dates');
 const term = require('./term');
@@ -23,7 +23,7 @@ const { LibraryInventory, directoryStamp } = require('./lib/library-inventory');
 const { readJson } = require('./lib/cache-files');
 const { libraryIdentity, requireSeparateStorage, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
-const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
+const { pregenerate, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   VIDEO_EXTENSIONS: VIDEO_EXT,
@@ -188,14 +188,7 @@ const RECONCILE_INTERVAL = Math.max(1000, readPositiveIntEnv('CAPTURE_CACHE_TTL'
 const FILE_META_CACHE_LIMIT = readPositiveIntEnv('FILE_META_CACHE_LIMIT', 500);
 const PREGENERATE_THUMBS = readBooleanEnv('PREGENERATE_THUMBS', true);
 const PREGENERATE_THUMBS_LIMIT = readPositiveIntEnv('PREGENERATE_THUMBS_LIMIT', Infinity);
-const fileMetaCache = new Map();
-
-function pruneFileMetaCache() {
-  while (fileMetaCache.size > FILE_META_CACHE_LIMIT) {
-    const oldestKey = fileMetaCache.keys().next().value;
-    fileMetaCache.delete(oldestKey);
-  }
-}
+const fileMetaCache = new MetadataCache(FILE_META_CACHE_LIMIT);
 
 function safeCompareSecret(supplied, expected) {
   if (typeof supplied !== 'string' || typeof expected !== 'string') return false;
@@ -1437,55 +1430,43 @@ app.post('/api/favorites/toggle', requireAuth, mutationLimiter, requireCsrf, (re
 });
 
 app.get('/api/file-meta', requireAuth, fileMetaLimiter, async (req, res) => {
-  const relPath = req.query.path;
-  if (typeof relPath !== 'string' || !relPath) return res.status(400).json({ error: 'no path' });
-  const fullPath = resolveCaptureFile(relPath);
-  if (!fullPath) return res.status(404).json({ error: 'not found' });
-
+  const relative = req.query.path;
+  res.set('Cache-Control', 'private, no-store');
+  if (typeof relative !== 'string' || !relative) return res.status(400).json({ error: 'no path' });
   try {
-    const library = libraryIdentity(loadConfig().capturesPath);
-    const source = describeSource(library, relPath);
-    if (!source || path.join(library.real, source.relative) !== fullPath) return res.status(404).json({ error: 'not found' });
-    const cacheKey = digest([source.namespace, source.relative, source.signature]);
-    const cached = fileMetaCache.get(cacheKey);
-    if (cached) return res.json(cached);
-
-    const bytes = Number(source.signature[2]);
-    const size = bytes < 1024 * 1024
-      ? (bytes / 1024).toFixed(1) + ' KB'
-      : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    const ext = path.extname(relPath).toLowerCase();
-    const meta = { size };
-
-    if (VIDEO_EXT.has(ext)) {
-      try {
-        const dur = await withPinnedSource(library, source, getVideoDuration);
-        if (dur != null) {
-          const m = Math.floor(dur / 60);
-          const s = Math.floor(dur % 60);
-          meta.duration = m + ':' + String(s).padStart(2, '0');
-        }
-      } catch {}
-    } else {
-      try {
-        const info = await withPinnedSource(library, source, getImageMeta);
-        if (info) meta.dimensions = info.width + 'x' + info.height;
-      } catch {}
+    const cfg = loadConfig();
+    if (!resolveCaptureFile(relative, cfg)) return res.status(404).json({ error: 'not found' });
+    const library = libraryIdentity(cfg.capturesPath);
+    const source = describeSource(library, relative);
+    if (!source) return res.status(404).json({ error: 'not found' });
+    const key = digest([source.namespace, source.relative, source.signature]);
+    const video = VIDEO_EXT.has(path.extname(source.relative).toLowerCase());
+    const measured = await fileMetaCache.read(key,
+      () => withPinnedSource(library, source, file => readMetadata(file, source.relative, video)));
+    const active = loadConfig();
+    const activeLibrary = libraryIdentity(active.capturesPath);
+    const live = describeSource(activeLibrary, relative);
+    if (!live || digest([live.namespace, live.relative, live.signature]) !== key) {
+      return res.status(404).json({ error: 'not found' });
     }
-
-    fileMetaCache.set(cacheKey, meta);
-    pruneFileMetaCache();
+    const bytes = Number(source.signature[2]);
+    const size = bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    const details = dateDetails(dateSourceFor(relative));
+    const pair = currentCompanion(active, source.relative);
+    const meta = {
+      ...measured, size, bytes, filename: path.basename(source.relative), type: video ? 'video' : 'image',
+      sourceRevision: key, metadataAvailable: Boolean(measured),
+      capturedAt: details.capturedAt, dateSource: details.dateSource, dateZone: details.dateZone,
+      ...(pair && { variants: [pair.png, pair.jxr].map(file => ({ name: file.name, path: file.path })) }),
+    };
+    if (!video && measured?.width && measured?.height) meta.dimensions = measured.width + 'x' + measured.height;
+    if (measured?.durationSeconds) {
+      const seconds = Math.floor(measured.durationSeconds);
+      meta.duration = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    }
     res.json(meta);
-  } catch {
-    res.status(500).json({ error: 'failed to read metadata' });
-  }
+  } catch { res.status(404).json({ error: 'not found' }); }
 });
-
-async function getVideoDuration(filePath) {
-  const data = await probeMedia(filePath, ['-select_streams', 'v:0', '-show_entries', 'format=duration:stream=duration']);
-  const duration = parseFloat(data?.format?.duration || data?.streams?.[0]?.duration);
-  return Number.isFinite(duration) ? duration : null;
-}
 
 app.get('/files/*', requireAuth, fileLimiter, (req, res) => {
   const fullPath = resolveCaptureFile(req.params[0]);
