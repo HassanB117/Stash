@@ -1,8 +1,8 @@
 # Stash v2.0.0 — Library Reliability Update
 
 - **Release status** — Phases 0 through 6 are complete. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 39 of 56 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 7 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 6 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46376984406).
+- **Development progress** — 43 of 56 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 8 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 6 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46376984406).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v2.0.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -242,18 +242,29 @@ Headless Edge verified the basic summary and keyboard disclosure, mobile panel b
 
 ## Phase 8 — Background tasks dashboard
 
-- [ ] **8.1 Report live task state.**
-  - [ ] Show scanning, migration, thumbnail, preview, JPEG XR, metadata, and cleanup state. Expose pending, active, completed, failed and skipped counts, worker count, current work, actual engines, and cache use.
-  - [ ] Provide overall progress for a defined render queue or batch and progress per task. Use an indeterminate state for unknown totals and avoid mixing scanning, migration and rendering into one percentage. Verify displayed counts and denominators against server transitions.
-- [ ] **8.2 Add task controls.**
-  - [ ] Allow pause with active work draining, resume, retry failed jobs, inspect failure messages, set safe concurrency, and request a rescan.
-  - [ ] Integrate confirmed clear and rebuild for thumbnails, previews and compatible renditions. Verify overlapping operations, limits, recovery and accurate failure feedback.
-- [ ] **8.3 Report diagnostics.**
-  - [ ] Show FFmpeg and FFprobe availability and versions, functional JPEG XR decoders, hardware capabilities, selected and actual render engines, software fallback, library accessibility, last successful scan, last render pass, and bounded recent errors.
-  - [ ] Verify public routes expose no diagnostic paths, device inventory, secrets, share tokens, or subprocess details.
-- [ ] **8.4 Keep the dashboard lightweight and protected.**
-  - [ ] Poll while visible with one in-flight request, pause in the background, and back off on errors. Serve existing counters instead of triggering work from status reads.
-  - [ ] Reuse authentication, CSRF and route rate limits. Keep the existing dark UI and verify accessibility on desktop and mobile.
+- [x] **8.1 Report live task state.**
+  - [x] Add the first read-only Settings view with library scan status, legacy migration progress and shared media-worker activity. Keep cache statistics on the same authenticated status request.
+  - [x] Show scanning, migration, thumbnail, preview, JPEG XR, metadata, and cleanup state. Expose pending, active, completed, failed and skipped counts, worker count, current work, actual engines, and cache use.
+  - [x] Provide overall progress for a defined render queue or batch and progress per task. Use an indeterminate state for unknown totals and avoid mixing scanning, migration and rendering into one percentage. Verify displayed counts and denominators against server transitions.
+- [x] **8.2 Add task controls.**
+  - [x] Allow pause with active work draining, resume, retry failed jobs, inspect failure messages, set safe concurrency, and request a rescan.
+  - [x] Integrate confirmed clear and rebuild for thumbnails, previews and compatible renditions. Verify overlapping operations, limits, recovery and accurate failure feedback.
+- [x] **8.3 Report diagnostics.**
+  - [x] Show FFmpeg and FFprobe availability and versions, functional JPEG XR decoders, hardware capabilities, selected and actual render engines, software fallback, library accessibility, last successful scan, last render pass, and bounded recent errors.
+  - [x] Verify public routes expose no diagnostic paths, device inventory, secrets, share tokens, or subprocess details.
+- [x] **8.4 Keep the dashboard lightweight and protected.**
+  - [x] Poll while visible with one in-flight request, pause in the background, and back off on errors. Serve existing counters instead of triggering work from status reads.
+  - [x] Reuse authentication, CSRF and route rate limits. Keep the existing dark UI and verify accessibility on desktop and mobile.
+
+The first read-only view used `/api/cache` for active inventory, shared worker counts, migration totals and measurements. The expanded dashboard continues to share that status request with cache controls.
+
+`npm run verify` passed 56/56 on Node 22 and 24 in Linux amd64 containers with disposable state. The media-cache fixture checked worker counts before, during and after coalesced jobs. The cache API fixture verified authentication, private `no-store` status and separate scan and worker counts while migration was held open. The setup fixture emitted a cache-path warning during teardown and passed its assertions.
+
+The expanded dashboard reports scan health, migration, all three derivative categories, metadata probes and automatic cleanup. A render batch begins when the first derivative job is admitted to an empty render queue. Its total grows as distinct jobs enter and each completion, failure or skip settles one job. Scan and migration state have their own indicators. `npm run verify` passed 57/57 on Linux amd64 with Node 22 and 24, including queue and batch transitions through pause, retry and skip and an API fixture that published a real preview with `libx264`.
+
+The queue fixture verified that active work drains during a pause, new work waits for resume, higher limits take effect safely, and each failed render is admitted at most once per retry request. The authenticated API fixture verified rescan, persistent worker limits, rejection of invalid values, queued rebuild while paused, category isolation, original integrity and the token-scoped metadata response. Edge verified the pause, resume, worker limit and rescan controls and the cache confirmation flow. The amd64 packaged smoke exercised software fallback, JPEG XR decoding, relocated shares, capture checksums and both container runtime identities.
+
+Final `npm run verify` passed 57/57 on Linux amd64 with Node 22 and 24 and emulated Linux ARM64 with Node 24. `sh scripts/docker-smoke.sh stash:phase8-check linux/amd64` and `sh scripts/docker-smoke.sh stash:phase8-check-arm64 linux/arm64` passed against fresh builds in Docker Desktop. Headless Edge verified desktop and emulated 390 × 844 mobile layout, keyboard focus wrapping and restoration, accessible button and progress labels, and one status request at a time. An injected request failure verified backoff and recovery, and polling stopped when the document was hidden or Settings closed. CI and physical GPU checks remain pending.
 
 ## Phase 8A — Website redesign
 

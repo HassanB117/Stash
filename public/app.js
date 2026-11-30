@@ -1084,10 +1084,13 @@
   });
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Tab' && dateModal.classList.contains('open')) {
-      const focusable = [...dateModal.querySelectorAll('input:not(:disabled), button:not(:disabled)')];
+    const dialog = dateModal.classList.contains('open') ? dateModal :
+      settingsModal.classList.contains('open') ? settingsModal : null;
+    if (e.key === 'Tab' && dialog) {
+      const focusable = [...dialog.querySelectorAll('input, button, select, summary, a[href]')]
+        .filter(element => !element.disabled && element.getClientRects().length);
       const edge = e.shiftKey ? focusable[0] : focusable.at(-1);
-      if (document.activeElement === edge) {
+      if (edge && (document.activeElement === edge || !dialog.contains(document.activeElement))) {
         e.preventDefault();
         (e.shiftKey ? focusable.at(-1) : focusable[0]).focus();
       }
@@ -1206,79 +1209,14 @@
     }
   }
 
-  function cacheSize(bytes) {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB';
-    return (bytes / 1048576).toFixed(1) + ' MiB';
-  }
-
-  let cacheStatsLoading = false;
-  async function loadCacheStats() {
-    if (cacheStatsLoading) return;
-    cacheStatsLoading = true;
-    const target = $('cacheStats');
-    try {
-      const response = await fetch('/api/cache');
-      if (!response.ok) throw new Error();
-      const stats = await response.json();
-      const m = stats.migration;
-      if (m) {
-        $('migrationStats').textContent = 'Legacy migration · ' + m.stage + ' · ' + m.processed + '/' +
-          (m.total === null ? '?' : m.total) + ' processed · ' + m.discovered + ' discovered · ' +
-          m.migrated + ' migrated · ' + m.regenerationRequired + ' require regeneration (' +
-          m.replacementsReady + ' ready, ' + m.ambiguous + ' ambiguous, ' + m.invalid + ' invalid) · ' +
-          m.unmatched + ' unmatched · confirmed orphans ' + (m.orphaned ?? 'unknown') + ' · ' + m.failed + ' failed';
-      }
-      if (stats.pending) { target.textContent = 'Waiting for the first cache measurement'; return; }
-      const group = stats.categories[$('cacheCategory').value];
-      const orphans = stats.orphanCount === null ? 'Orphans awaiting verified inventory' :
-        stats.orphanCount + ' confirmed orphans';
-      target.textContent = group.count + (group.count === 1 ? ' file (' : ' files (') + cacheSize(group.bytes) + ') · Total ' +
-        cacheSize(stats.totalBytes) + ' · Temporary ' + cacheSize(stats.temporaryBytes) +
-        ' · Legacy ' + cacheSize(stats.legacyBytes) + ' · ' + orphans;
-    } catch { target.textContent = 'Cache statistics unavailable'; }
-    finally { cacheStatsLoading = false; }
-  }
-
-  setInterval(() => {
-    if (!document.hidden && settingsModal.classList.contains('open')) loadCacheStats();
-  }, 5000);
-
-  $('cacheCategory').addEventListener('change', loadCacheStats);
-  async function manageCache(action) {
-    const select = $('cacheCategory');
-    const category = select.value;
-    const label = select.selectedOptions[0].textContent.toLowerCase();
-    const question = action === 'clear' ? 'Clear all cached ' + label + '?' :
-      'Clear all cached ' + label + ' and queue available replacements?';
-    if (!window.confirm(question)) return;
-    const msg = $('cacheMsg');
-    $('cacheClear').disabled = $('cacheRebuild').disabled = true;
-    try {
-      const response = await fetch('/api/cache/' + category + '/' + action, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Cache operation failed');
-      msg.textContent = result.removed + (result.removed === 1 ? ' entry cleared.' : ' entries cleared.');
-      if (result.scheduled) msg.textContent += ' Rebuild queued.';
-      else if (action === 'rebuild') msg.textContent += ' Rebuild was superseded.';
-      await loadCacheStats();
-    } catch (err) { msg.textContent = err.message || 'Cache operation failed'; }
-    finally { $('cacheClear').disabled = $('cacheRebuild').disabled = false; }
-  }
-
-  $('cacheClear').addEventListener('click', () => manageCache('clear'));
-  $('cacheRebuild').addEventListener('click', () => manageCache('rebuild'));
   $('settingsBtn').addEventListener('click', function () {
-    $('cacheMsg').textContent = '';
-    loadCacheStats();
     $('folderMsg').textContent = '';
     $('passMsg').textContent = '';
     $('renderMsg').textContent = '';
     $('currentPass').value = '';
     $('newPass').value = '';
     openDialog(settingsModal, $('folderInput'));
+    settingsModal.dispatchEvent(new Event('stash:settings-open'));
     loadRenderCapabilities();
   });
   $('settingsClose').addEventListener('click', function () { closeDialog(settingsModal); });

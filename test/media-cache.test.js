@@ -34,17 +34,54 @@ test('pending and running jobs coalesce independently and failures back off per 
   const jobs = new BackgroundJobs(1, 300000);
   const gate = Promise.withResolvers();
   let starts = 0;
+  assert.deepEqual(jobs.status(), { pending: 0, active: 0, workerLimit: 1 });
   const first = jobs.schedule('thumbnail-a', async () => { starts++; await gate.promise; });
   assert.equal(jobs.schedule('thumbnail-a', () => assert.fail()), first);
   const second = jobs.schedule('preview-a', () => { starts++; throw new Error('bad preview'); });
   assert.equal(jobs.schedule('preview-a', () => assert.fail()), second);
-  assert.equal(jobs.running.size, 1);
-  assert.equal(jobs.pending.size, 1);
+  assert.deepEqual(jobs.status(), { pending: 1, active: 1, workerLimit: 1 });
   gate.resolve();
   await Promise.all([first, assert.rejects(second, /bad preview/)]);
   assert.equal(starts, 2);
   assert.equal(await jobs.schedule('preview-a', () => assert.fail()), false);
   assert.equal(await jobs.schedule('preview-b', () => 'new revision'), 'new revision');
+  await new Promise(setImmediate);
+  assert.deepEqual(jobs.status(), { pending: 0, active: 0, workerLimit: 1 });
+});
+
+test('render batches account for pause, retries, changing limits and skips', async () => {
+  const jobs = new BackgroundJobs(1, 300000, ['thumbnail', 'preview']);
+  const gate = Promise.withResolvers();
+  const attempts = [];
+  const first = jobs.schedule('thumb', () => gate.promise, { kind: 'thumbnail' });
+  jobs.setPaused(true);
+  const preview = jobs.schedule('preview', () => {
+    attempts.push('preview');
+    if (attempts.length === 1) throw Object.assign(new Error('/private/library/token'), { code: 'ENOENT' });
+    return false;
+  }, { kind: 'preview', retryable: true });
+  const migration = jobs.schedule('legacy', () => true, { kind: 'migration' });
+  jobs.setConcurrency(2);
+  assert.deepEqual(jobs.status(), { pending: 2, active: 1, workerLimit: 2 });
+  assert.deepEqual(jobs.report().batch.kinds.preview, { total: 1, remaining: 1 });
+  gate.resolve(true);
+  await first;
+  assert.deepEqual(jobs.status(), { pending: 2, active: 0, workerLimit: 2 });
+  assert.equal(jobs.report().batch.total, 2);
+  assert.equal(jobs.report().batch.remaining, 1);
+  assert.deepEqual(attempts, []);
+  jobs.setPaused(false);
+  await Promise.all([assert.rejects(preview, /private/), migration]);
+  assert.equal(jobs.report().batch.failed, 1);
+  assert.equal(jobs.report().recentErrors[0].message, 'A required file or media tool was unavailable.');
+  assert.equal(jobs.retryFailed(), 1);
+  assert.equal(jobs.retryFailed(), 0);
+  await new Promise(setImmediate);
+  assert.equal(jobs.report().batch.total, 1);
+  assert.equal(jobs.report().batch.skipped, 1);
+  assert.equal(jobs.report().batch.remaining, 0);
+  assert.equal(jobs.report().kinds.preview.failed, 1);
+  assert.equal(jobs.report().kinds.migration.completed, 1);
 });
 
 test('readers see validated commits only and stale workers cannot undo a clear or replacement', async t => {

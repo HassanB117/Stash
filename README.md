@@ -157,6 +157,20 @@ when supported by the installed Linux driver and FFmpeg build. Stash offers
 encoders only after testing them. A saved encoder unavailable on the new host
 falls back to automatic selection and then software.
 
+### Background tasks
+
+Open **Settings → Background Tasks** to follow library scans, legacy migration,
+media rendering, metadata probes and cache cleanup. Render progress covers the
+jobs that have entered the media queue so far. Scans and migration show their
+own status when a total is unavailable.
+
+**Pause media jobs** lets active media jobs finish and holds queued work until
+you resume. Scans and metadata probes continue independently. Use **Retry failed
+renders** to retry recent errors or **Rescan library** to reconcile capture storage.
+The saved worker limit runs from 1 to 8 and takes effect immediately. **Media
+diagnostics** shows available tools, qualified engines, recent output engines and
+error summaries.
+
 ### Generated media cache
 
 Stash stores new thumbnails and video previews under `STASH_DATA_DIR/media-cache-v2`.
@@ -328,7 +342,7 @@ State directories are created with private permissions.
 | **FILE_META_CACHE_LIMIT** | 500 | In-memory metadata cache entries |
 | **PREGENERATE_THUMBS** | true | Background thumbnail and preview generation |
 | **PREGENERATE_THUMBS_LIMIT** | unlimited | Files per pregeneration pass |
-| **PREGENERATE_CONCURRENCY** | 3 | Workers, clamped to 1-8 |
+| **PREGENERATE_CONCURRENCY** | 3 | Default media worker limit, clamped to 1-8. Settings can save a new limit. |
 | **RENDER_FAILURE_BACKOFF_MS** | 1800000 | Retry delay per failed cache revision, capped at 24 hours |
 | **VAAPI_DEVICE** | Auto-detect | Override the Linux VAAPI render node |
 | **VIDEO_GID** / **RENDER_GID** | Detected | Additional device-group IDs for Docker's runtime user |

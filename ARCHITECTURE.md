@@ -265,6 +265,23 @@ resolved from current state and the original is checked again before responding.
 The gallery listing remains independent of probing. The lightbox rejects a
 response if it belongs to another original or physical revision.
 
+## Implemented Phase 8 background tasks dashboard
+
+`GET /api/cache` returns the last measured cache inventory and copies of in-memory
+task counters. Polling it does not scan the library, probe tools or walk the
+cache. Settings uses a single request while visible, time-limits it, and backs
+off after errors. Diagnostic snapshots come from the bounded tool probes and
+retain only version tokens, qualified engine names and fixed error summaries.
+
+`BackgroundJobs` counts distinct admitted jobs. A render batch covers the
+derivative queue from its first admission until its last admitted job settles.
+Migration shares media workers and reports its own totals. The metadata probe
+pool and library reconciler retain independent limits. Pausing stops media
+dispatch while active jobs drain. Retry can admit up to 64 recent failed render
+jobs with the original source and generation checks. Paused state and counters
+reset on restart. The saved worker limit applies at startup and defaults to
+`PREGENERATE_CONCURRENCY` before a limit has been saved.
+
 ## Expected file changes
 
 | Likely existing files | Planned responsibility |

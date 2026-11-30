@@ -2235,6 +2235,20 @@ main.grid > .tile > video {
 .lb-variant[hidden] { display: none; }
 .settings-section input[type="checkbox"] { width: auto; }
 
+.settings-section progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.task-list {
+  margin: 8px 0;
+  padding-inline-start: 1.25em;
+}
+.task-list li + li { margin-top: 4px; }
+.task-actions { flex-wrap: wrap; justify-content: flex-start; }
+#taskWorkersForm button { margin-inline-start: 6px; }
+#taskRecentErrors { white-space: pre-line; overflow-wrap: anywhere; }
+
 .capture-date-button {
   background: transparent;
   border: 0;

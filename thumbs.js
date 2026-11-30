@@ -25,7 +25,8 @@ function readPositiveIntEnv(name, fallback) {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
-const PREGENERATE_CONCURRENCY = Math.max(1, Math.min(8, readPositiveIntEnv('PREGENERATE_CONCURRENCY', 3)));
+const MAX_RENDER_WORKERS = 8;
+const PREGENERATE_CONCURRENCY = Math.max(1, Math.min(MAX_RENDER_WORKERS, readPositiveIntEnv('PREGENERATE_CONCURRENCY', 3)));
 const RENDER_FAILURE_BACKOFF_MS = readPositiveIntEnv('RENDER_FAILURE_BACKOFF_MS', 30 * 60 * 1000);
 
 const DEFAULT_PREVIEW_FILTER = `scale=${PREV_W}:-2:flags=bicubic`;
@@ -55,7 +56,7 @@ function runFfmpeg(args, timeoutMs) {
       maxBuffer: 10 * 1024 * 1024,
     }, (err, _stdout, stderr) => {
       if (!err) return resolve();
-      reject(new Error(formatProcessError('ffmpeg', err, stderr)));
+      reject(new Error(formatProcessError('ffmpeg', err, stderr), { cause: err }));
     });
   });
 }
@@ -241,6 +242,18 @@ let hardwareDeviceFallbackWarned = false;
 function getHardwareDevice() { return hardwareDevice; }
 function getRenderCapabilities(options) { return probeEncoders(options); }
 
+function selectHardwareEncoder(probe) {
+  const explicit = hardwareDevice === AUTO_HARDWARE_DEVICE ? null : probe.available.find(enc => enc.id === hardwareDevice);
+  return { explicit, chosen: explicit || probe.best };
+}
+
+function renderEngineStatus() {
+  const selected = renderMode === 'software' ? 'libx264' :
+    encoderProbe ? selectHardwareEncoder(encoderProbe).chosen?.name || 'libx264' : null;
+  return { mode: renderMode, selected, actual: { ...actualEngines },
+    softwareFallback: renderMode === 'hardware' && (selected === 'libx264' || actualEngines.preview?.fallback === true) };
+}
+
 async function pickVideoEncodeArgs() {
   const softwareChoice = {
     inputArgs: [],
@@ -253,14 +266,11 @@ async function pickVideoEncodeArgs() {
   if (renderMode !== 'hardware') return softwareChoice;
 
   const probe = await probeEncoders();
-  const explicit = hardwareDevice !== AUTO_HARDWARE_DEVICE
-    ? probe.available.find((enc) => enc.id === hardwareDevice)
-    : null;
+  const { explicit, chosen } = selectHardwareEncoder(probe);
   if (hardwareDevice !== AUTO_HARDWARE_DEVICE && !explicit && !hardwareDeviceFallbackWarned) {
     term.logWarn('render', `selected hardware device unavailable (${hardwareDevice}) - using auto`);
     hardwareDeviceFallbackWarned = true;
   }
-  const chosen = explicit || probe.best;
   if (!chosen) {
     if (!hardwareFallbackWarned) {
       term.logWarn('render', 'hardware mode selected but no hardware encoder available - using software');
@@ -370,12 +380,19 @@ const migration = new Migration();
 
 function migrateLegacy(root, currentRoot, generations) {
   return migration.run({ store: getCache(), root, currentRoot, generations, entryFor,
-    runJob: (key, work) => jobs.schedule(key, work),
+    runJob: (key, work) => jobs.schedule(key, work, { kind: 'migration' }),
     log: status => term.logInfo('migration', JSON.stringify(status)) });
 }
 
-const jobs = new BackgroundJobs(PREGENERATE_CONCURRENCY, RENDER_FAILURE_BACKOFF_MS);
+const jobs = new BackgroundJobs(PREGENERATE_CONCURRENCY, RENDER_FAILURE_BACKOFF_MS, ['thumbnail', 'preview', 'rendition']);
+const actualEngines = {};
 let cache;
+
+function isRenderConcurrency(value) { return Number.isInteger(value) && value >= 1 && value <= MAX_RENDER_WORKERS; }
+
+function setRenderConcurrency(value) {
+  jobs.setConcurrency(isRenderConcurrency(value) ? value : PREGENERATE_CONCURRENCY);
+}
 
 function getCache() {
   if (!cache) cache = new MediaCache(DATA_DIR);
@@ -430,8 +447,9 @@ async function renderEntry(store, library, root, entry, generation, currentRoot,
     } catch { return false; }
   };
   if (!current()) return false;
-  return store.publish(entry, generation, (output, tmpDir) =>
-    withPinnedSource(library, entry.source, async source => {
+  let engine;
+  const published = await store.publish(entry, generation, async (output, tmpDir) => {
+    engine = await withPinnedSource(library, entry.source, async source => {
       const original = entry.source.relative;
       if (companion) {
         return withPinnedSource(library, { relative: companion.path, signature: companion.signature }, async png => {
@@ -453,7 +471,22 @@ async function renderEntry(store, library, root, entry, generation, currentRoot,
         finally { fs.unlinkSync(input); }
       }
       return await makeImageThumb(source, output);
-    }), current);
+    });
+    return engine;
+  }, current);
+  if (published) actualEngines[entry.category] = { engine,
+    fallback: entry.category === 'preview' && renderMode === 'hardware' && engine === 'libx264' };
+  return published;
+}
+
+function renderJob(store, library, root, entry, generation, currentRoot, companion) {
+  return async () => {
+    try { return await renderEntry(store, library, root, entry, generation, currentRoot, companion); }
+    catch (error) {
+      term.logError('render', entry.category + ' ' + term.shortPath(entry.source.relative) + ': ' + error.message);
+      throw error;
+    }
+  };
 }
 
 async function pregenerate(capturesMap, root, { limit = Infinity, category, skip = () => false, selectCompanion = () => null, currentRoot = () => true,
@@ -487,11 +520,11 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, skip
       const jobKey = entry.key + '/' + generation;
       if (generation !== store.generation(kind) || store.clearing.has(kind) || store.has(entry) || jobs.inBackoff(jobKey)) continue;
       scheduled = true;
-      pending.push(jobs.schedule(jobKey, () => renderEntry(store, library, root, entry, generation, currentRoot, companion))
-        .catch(err => term.logError('render', kind + ' ' + term.shortPath(file.path) + ': ' + err.message)));
+      const run = renderJob(store, library, root, entry, generation, currentRoot, companion);
+      pending.push(jobs.schedule(jobKey, run, { kind, retryable: true }).catch(() => {}));
     }
     if (scheduled) selected++;
-    if (pending.length >= 2 * PREGENERATE_CONCURRENCY) {
+    if (pending.length >= 2 * jobs.concurrency) {
       await Promise.all(pending);
       pending = [];
     }
@@ -510,6 +543,13 @@ async function getImageMeta(src) {
 
 module.exports = {
   getCache,
+  getMediaWorkerStatus: () => jobs.report(),
+  setMediaWorkersPaused: paused => jobs.setPaused(paused),
+  retryFailedRenders: () => jobs.retryFailed(),
+  isRenderConcurrency,
+  setRenderConcurrency,
+  MAX_RENDER_WORKERS,
+  renderEngineStatus,
   migration,
   migrateLegacy,
   maintainCache,

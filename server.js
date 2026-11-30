@@ -20,10 +20,13 @@ const {
 } = require('./lib/runtime');
 const { CaptureGroups } = require('./lib/capture-groups');
 const { LibraryInventory, directoryStamp } = require('./lib/library-inventory');
+const { getMetadataTaskStatus } = require('./lib/media-probe');
 const { readJson } = require('./lib/cache-files');
 const { libraryIdentity, requireSeparateStorage, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
-const { pregenerate, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
+const { pregenerate, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, getMediaWorkerStatus,
+  lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration, probeJpegXr, renderEngineStatus,
+  setMediaWorkersPaused, retryFailedRenders, isRenderConcurrency, setRenderConcurrency, MAX_RENDER_WORKERS } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   VIDEO_EXTENSIONS: VIDEO_EXT,
@@ -919,6 +922,9 @@ const renderQueue = new Map();
 let rendering = false;
 let maintenanceRequested = false;
 let maintenanceActive = false;
+let lastRenderPassAt = null;
+const cleanup = { active: false, completed: 0, failed: 0, skipped: 0, lastFailedAt: null };
+let lastRenderFailureAt = null;
 
 function queueLibrary({ category, state = inventory.active } = {}) {
   if (!state) return;
@@ -939,10 +945,16 @@ async function drainRenderQueue() {
       if (!category && state.migratedNamespace !== state.namespace) continue;
       renderQueue.delete(category);
       try {
-        if (await renderLibrary(state, { category }) && currentInventory(state) && !renderQueue.has(category)) {
+        const more = await renderLibrary(state, { category });
+        if (!currentInventory(state)) continue;
+        lastRenderPassAt = Date.now();
+        if (more && !renderQueue.has(category)) {
           renderQueue.set(category, state);
         }
-      } catch (err) { term.logWarn('render', err.message); }
+      } catch (err) {
+        lastRenderFailureAt = Date.now();
+        term.logWarn('render', err.message);
+      }
     }
   } finally { rendering = false; }
 }
@@ -970,7 +982,17 @@ async function runMaintenance(state) {
     if (current()) {
       state.migratedNamespace = namespace;
       drainRenderQueue();
-      await maintainCache(state.root, () => current() && inventory.matchesStorage(state));
+      cleanup.active = true;
+      const canClean = () => current() && inventory.matchesStorage(state);
+      try {
+        await maintainCache(state.root, canClean);
+        if (canClean()) cleanup.completed++;
+        else cleanup.skipped++;
+      } catch (error) {
+        cleanup.failed++;
+        cleanup.lastFailedAt = Date.now();
+        throw error;
+      } finally { cleanup.active = false; }
     }
   } catch (err) { term.logWarn('cache', err.message); }
   finally {
@@ -1017,11 +1039,93 @@ function setInventoryHeaders(res, state, revision) {
     'X-Library-Health': state.status, 'X-Library-Stale': String(state.stale) });
 }
 
+let dashboardCapabilities = null;
+let dashboardProbe;
+
+function refreshDashboardCapabilities() {
+  if (dashboardProbe) return dashboardProbe;
+  dashboardProbe = Promise.allSettled([getRenderCapabilities(), probeJpegXr(), probeJpegXr({ hdr: true })])
+    .then(([encoders, sdr, hdr]) => {
+      const caps = encoders.status === 'fulfilled' ? encoders.value : null;
+      const tools = caps && Object.fromEntries(['ffmpeg', 'ffprobe'].map(name => {
+        const tool = caps.mediaTools[name];
+        const version = tool.version.match(/^\w+ version ([a-z\d][a-z\d.+_~:-]{0,95})(?:\s|$)/i)?.[1] || null;
+        if (!tool.available && dashboardCapabilities?.tools?.[name]?.available !== false) {
+          term.logWarn('runtime', tool.error || `${name} is unavailable`);
+        }
+        return [name, { available: tool.available, version }];
+      }));
+      dashboardCapabilities = {
+        tools,
+        hardware: caps ? [...new Set(caps.available.map(target => target.name))] : null,
+        jpegXr: { sdr: sdr.status === 'fulfilled' ? sdr.value : null, hdr: hdr.status === 'fulfilled' ? hdr.value : null },
+      };
+    }).finally(() => { dashboardProbe = null; });
+  return dashboardProbe;
+}
+
+function dashboardStatus(state) {
+  const { recentErrors: mediaErrors, ...mediaWorkers } = getMediaWorkerStatus();
+  const metadata = getMetadataTaskStatus();
+  const recentErrors = [...mediaErrors, ...metadata.recentErrors];
+  for (const [kind, at, message] of [
+    ['scan', state?.scans.lastFailedAt, 'The capture library was unavailable during the scan.'],
+    ['cleanup', cleanup.lastFailedAt, 'Cache maintenance failed. See the Stash server log for details.'],
+    ['render', lastRenderFailureAt, 'The render pass failed. See the Stash server log for details.'],
+    ['migration', migration.lastFailedAt, 'A legacy entry failed migration. See the migration counts and server log.'],
+  ]) if (at) recentErrors.push({ kind, at, message });
+  return {
+    scan: {
+      active: Boolean(state?.flight), pending: Boolean(state?.timer || state?.pending),
+      status: state?.initialized ? state.status : 'waiting', stale: state?.stale ?? false,
+      ...state?.scans,
+    },
+    mediaWorkers,
+    metadata: { ...metadata.kinds.metadata, active: metadata.active, pending: metadata.pending, workerLimit: metadata.workerLimit },
+    cleanup: { ...cleanup, pending: !cleanup.active && (maintenanceActive || maintenanceRequested) },
+    diagnostics: { capabilities: dashboardCapabilities, engines: renderEngineStatus(), lastRenderPassAt,
+      recentErrors: recentErrors.sort((a, b) => b.at - a.at).slice(0, 12) },
+    maxWorkers: MAX_RENDER_WORKERS,
+  };
+}
+
 app.get('/api/cache', requireAuth, fileMetaLimiter, (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const snapshot = getCache().stats;
-  if (!snapshot) return res.status(202).json({ pending: true, migration: migration.status });
-  res.json({ ...snapshot.value, measuredAt: snapshot.at, migration: migration.status });
+  const tasks = dashboardStatus(inventory.active);
+  if (!snapshot) return res.status(202).json({ pending: true, migration: migration.status, tasks });
+  res.json({ ...snapshot.value, measuredAt: snapshot.at, migration: migration.status, tasks });
+});
+
+app.post('/api/tasks/:action', requireAuth, mutationLimiter, requireCsrf, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { action } = req.params;
+  try {
+    switch (action) {
+      case 'pause':
+      case 'resume':
+        setMediaWorkersPaused(action === 'pause');
+        return res.json({ paused: action === 'pause' });
+      case 'retry':
+        return res.json({ scheduled: retryFailedRenders() });
+      case 'concurrency': {
+        const workers = req.body?.workers;
+        if (!isRenderConcurrency(workers)) return res.status(400).json({ error: `Enter a whole number between 1 and ${MAX_RENDER_WORKERS}.` });
+        saveConfig({ ...loadConfig(), renderConcurrency: workers });
+        setRenderConcurrency(workers);
+        return res.json({ workerLimit: workers });
+      }
+      case 'rescan': {
+        const state = await getInventory(true);
+        if (state.status === 'unavailable') return res.status(503).json({ error: 'The capture library is unavailable.' });
+        return res.json({ status: state.status });
+      }
+      default:
+        return res.status(400).json({ error: 'Unknown task operation.' });
+    }
+  } catch {
+    return res.status(503).json({ error: 'The task operation could not be completed.' });
+  }
 });
 
 app.post('/api/cache/:category/:action', requireAuth, mutationLimiter, requireCsrf, async (req, res) => {
@@ -1131,6 +1235,7 @@ app.post('/api/setup/complete', setupLimiter, requireSetupNotDone, requireSetupT
   try { configCacheMtime = fs.statSync(CONFIG_FILE).mtimeMs; } catch {}
   inventory.close();
   setRenderMode(mode, device);
+  refreshDashboardCapabilities().catch(err => term.logWarn('runtime', err.message));
   res.json({ ok: true });
   queueMaintenance();
 });
@@ -1310,6 +1415,7 @@ app.post('/api/config/render-mode', requireAuth, mutationLimiter, requireCsrf, a
   cfg.hardwareDevice = hardwareDevice;
   saveConfig(cfg);
   setRenderMode(mode, hardwareDevice);
+  refreshDashboardCapabilities().catch(err => term.logWarn('runtime', err.message));
   term.logInfo('render', `${term.badge('MODE', 'accent')} ${mode} (${hardwareDevice})`);
   res.json({ ok: true, mode, hardwareDevice, rerendering: changed });
   if (changed) queueLibrary({ category: 'preview' });
@@ -1627,9 +1733,15 @@ function startServer() {
     if (isConfigured()) {
       const cfg = loadConfig();
       setRenderMode(normalizeRenderMode(cfg.renderMode), normalizeHardwareDevice(cfg.hardwareDevice));
+      setRenderConcurrency(cfg.renderConcurrency);
     }
     queueMaintenance();
-    const timer = setInterval(queueMaintenance, 5 * 60 * 1000);
+    const refreshCapabilities = () => refreshDashboardCapabilities().catch(err => term.logWarn('runtime', err.message));
+    refreshCapabilities();
+    const timer = setInterval(() => {
+      queueMaintenance();
+      refreshCapabilities();
+    }, 5 * 60 * 1000);
     timer.unref();
     server.once('close', () => { clearInterval(timer); inventory.close(); });
     if (PREGENERATE_THUMBS) {
@@ -1643,15 +1755,6 @@ function startServer() {
       server.once('close', () => clearInterval(shareTimer));
     }
 
-    // Warm the cross-platform tool/encoder probe even before setup so missing
-    // media tools are reported once and setup can reuse the cached result.
-    getRenderCapabilities().then((caps) => {
-      for (const [name, tool] of Object.entries(caps.mediaTools || {})) {
-        if (!tool.available) term.logWarn('runtime', tool.error || `${name} is unavailable`);
-      }
-    }).catch((err) => {
-      term.logWarn('runtime', `media capability probe failed: ${err.message}`);
-    });
   });
   return server;
 }
