@@ -403,23 +403,42 @@ function lookup(root, relative, category, { exact = false } = {}) {
   return getCache().open(entry);
 }
 
+function lookupCompanionRendition(root, pair) {
+  const library = libraryIdentity(root);
+  const source = describeSource(library, pair.jxr.path);
+  if (!source || source.relative !== pair.jxr.path || source.signature.join('/') !== pair.jxr.signature.join('/')) return null;
+  return getCache().open(cacheEntry(source, 'rendition', { companion: pair.png }));
+}
+
 function jpegXrStatus(root, relative) {
   const entry = entryFor(libraryIdentity(root), relative, 'rendition');
   if (!entry) return 'missing';
   return jobs.inBackoff(entry.key + '/' + getCache().generation('rendition')) ? 'unavailable' : 'pending';
 }
 
-async function renderEntry(store, library, root, entry, generation, currentRoot) {
+async function renderEntry(store, library, root, entry, generation, currentRoot, companion) {
   const current = () => {
     try {
       if (!currentRoot() || libraryIdentity(root).namespace !== library.namespace) return false;
-      return entryFor(library, entry.source.relative, entry.category)?.key === entry.key;
+      const source = describeSource(library, entry.source.relative);
+      if (!source || cacheEntry(source, entry.category, { mode: renderMode, device: hardwareDevice, companion }).key !== entry.key) return false;
+      if (!companion) return true;
+      const png = describeSource(library, companion.path);
+      return png?.relative === companion.path && png.signature.join('/') === companion.signature.join('/');
     } catch { return false; }
   };
   if (!current()) return false;
   return store.publish(entry, generation, (output, tmpDir) =>
     withPinnedSource(library, entry.source, async source => {
       const original = entry.source.relative;
+      if (companion) {
+        return withPinnedSource(library, { relative: companion.path, signature: companion.signature }, async png => {
+          await runFfmpeg(['-v', 'error', '-xerror', '-f', 'png_pipe', '-protocol_whitelist', 'file',
+            '-max_pixels', '33554432', '-threads', '1', '-i', png, '-map_metadata', '-1', '-frames:v', '1',
+            '-pix_fmt', 'yuvj444p', '-q:v', '2', '-y', output], 20000);
+          return 'Verified SDR companion';
+        });
+      }
       if (entry.category === 'preview') return (await makeVideoPreview(source, output)).encoder;
       if (/\.(mp4|webm|mov)$/i.test(original)) {
         await makeVideoThumb(source, output);
@@ -435,7 +454,7 @@ async function renderEntry(store, library, root, entry, generation, currentRoot)
     }), current);
 }
 
-async function pregenerate(capturesMap, root, { limit = Infinity, category, currentRoot = () => true,
+async function pregenerate(capturesMap, root, { limit = Infinity, category, skip = () => false, selectCompanion = () => null, currentRoot = () => true,
   generations = new Map(getCache().generations) } = {}) {
   const store = getCache();
   const library = libraryIdentity(root);
@@ -448,6 +467,7 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, curr
     if (i % 64 === 0) await new Promise(resolve => setImmediate(resolve));
     if (!currentRoot()) break;
     const file = files[i];
+    if (skip(file)) continue;
     const source = describeSource(library, file.path);
     if (!source) continue;
     let scheduled = false;
@@ -456,12 +476,14 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, curr
     if (/\.jxr$/i.test(source.relative)) kinds.push('rendition');
     for (const kind of kinds) {
       if (category && category !== kind) continue;
-      const entry = cacheEntry(source, kind, { mode: renderMode, device: hardwareDevice });
+      const companion = kind === 'rendition' ? selectCompanion(file.path) : null;
+      if (companion && store.has(cacheEntry(source, kind))) continue;
+      const entry = cacheEntry(source, kind, { mode: renderMode, device: hardwareDevice, companion });
       const generation = generations.get(kind);
       const jobKey = entry.key + '/' + generation;
       if (generation !== store.generation(kind) || store.clearing.has(kind) || store.has(entry) || jobs.inBackoff(jobKey)) continue;
       scheduled = true;
-      pending.push(jobs.schedule(jobKey, () => renderEntry(store, library, root, entry, generation, currentRoot))
+      pending.push(jobs.schedule(jobKey, () => renderEntry(store, library, root, entry, generation, currentRoot, companion))
         .catch(err => term.logError('render', kind + ' ' + term.shortPath(file.path) + ': ' + err.message)));
     }
     if (scheduled) selected++;
@@ -499,6 +521,7 @@ module.exports = {
   maintainCache,
   lookup,
   jpegXrStatus,
+  lookupCompanionRendition,
   setRenderMode,
   getHardwareDevice,
   getRenderCapabilities,

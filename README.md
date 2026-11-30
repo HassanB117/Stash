@@ -198,6 +198,26 @@ relocation script accepts `--legacy-case sensitive` or `--legacy-case insensitiv
 with `--apply`. With unknown case behavior, case-only matches are held for
 regeneration.
 
+### Grouped captures
+
+By default, the gallery groups a PNG and JPEG XR when the files share an exact
+stem and directory, have compatible timestamps and dimensions, and pass a
+visual comparison. Inconclusive or ambiguous matches appear as separate items.
+Verification runs in the background and rechecks changed sources.
+
+A verified pair opens on its SDR PNG. Use **Capture format** in the lightbox to
+choose the JPEG XR variant, then download or share the selected original.
+**Settings → Group matching PNG and JPEG XR captures** switches between the
+grouped gallery and individual files. Settings shows the gallery item count and
+the original file count.
+
+A star on either original appears as one favorite in the grouped gallery.
+Starring or unstarring the group changes its grouped favorite. With grouping
+off, the original files show their individual favorites again. Existing links
+still download the original they were created for. A JPEG XR share can show a
+generated JPEG from a verified companion. Its preview is prepared by background
+work, so a new share may show a pending state briefly.
+
 ### JPEG XR viewing
 
 Stash renders JPEG XR thumbnails and full-resolution SDR JPEGs in the background.
@@ -214,7 +234,8 @@ are needed at build time. Build tools stay out of the runtime image.
 
 Untagged linear scRGB RGBA captures use the decoder’s native half-float or float
 output and a highlight-compressing SDR tone curve. Previews are opaque. Custom ICC
-profiles and unqualified pixel formats fall back to the original download.
+profiles and unqualified pixel formats use a verified companion when available.
+The original download remains available.
 Run `npm run doctor` to exercise both the SDR and scRGB decoder paths.
 
 ~~~bash

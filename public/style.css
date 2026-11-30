@@ -2225,3 +2225,12 @@ main.grid > .tile > video {
 .jpeg-xr-placeholder[hidden], .jpeg-xr-download[hidden], .tile img[data-jxr-thumb][hidden] { display: none; }
 .jpeg-xr-download { color: var(--text); text-decoration: underline; }
 .share-info .jpeg-xr-download { display: inline-block; margin-top: 12px; }
+
+.lb-variant {
+  min-width: 0;
+  padding: 4px 6px;
+  color: var(--text);
+  background: var(--bg);
+}
+.lb-variant[hidden] { display: none; }
+.settings-section input[type="checkbox"] { width: auto; }

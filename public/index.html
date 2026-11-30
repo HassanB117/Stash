@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/style.css?v=jpeg-xr-3">
+<link rel="stylesheet" href="/style.css?v=capture-groups-4">
 </head>
 <body class="app-shell">
 
@@ -93,6 +93,10 @@
     <div class="lb-controls">
       <button type="button" class="lb-star" id="lbStar" aria-label="Star capture">☆ STAR</button>
       <button type="button" class="lb-share" id="lbShare" aria-label="Create share link">⤴ SHARE</button>
+      <select class="lb-variant" id="lbVariant" aria-label="Capture format" hidden>
+        <option value="png">SDR PNG</option>
+        <option value="jpegXr">JPEG XR</option>
+      </select>
       <a class="lb-share jpeg-xr-download" id="lbDownload" aria-label="Download original capture" hidden>DOWNLOAD ORIGINAL</a>
       <button type="button" class="lb-close" id="lbClose" aria-label="Close viewer">×</button>
     </div>
@@ -138,6 +142,12 @@
           <button type="button" id="saveFolderBtn">UPDATE</button>
         </div>
         <div class="settings-msg" id="folderMsg" aria-live="polite"></div>
+      </div>
+
+      <div class="settings-section">
+        <label for="groupCaptures"><input type="checkbox" id="groupCaptures"> Group matching PNG and JPEG XR captures</label>
+        <div class="settings-msg" id="groupingCounts"></div>
+        <div class="settings-msg" id="groupingMsg" aria-live="polite"></div>
       </div>
 
       <div class="settings-section">
@@ -255,6 +265,6 @@
   </nav>
 
   <script src="/common.js?v=jpeg-xr-3"></script>
-  <script src="/app.js?v=jpeg-xr-3"></script>
+  <script src="/app.js?v=capture-groups-4"></script>
 </body>
 </html>

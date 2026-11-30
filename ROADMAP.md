@@ -1,8 +1,8 @@
 # Stash v1.6.0 — Library Reliability Update
 
-- **Release status** — Phases 0 through 2 are complete. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 17 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 3 JPEG XR viewing is implemented and locally verified. Item 3.1 awaits native Linux CI. Verified SDR companion fallback in item 3.4 depends on Phase 4. [Phase 2 CI passed](https://github.com/HassanB117/Stash/actions/runs/46316220691).
+- **Release status** — Phases 0 through 3 are complete. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 23 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 4 is implemented and locally verified. Its native Linux CI is pending publication. Phase 5 awaits authorization. [Phase 3 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46318243245).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -130,9 +130,9 @@ The authenticated API fixture held a migration worker mid-check while login, cap
 
 ## Phase 3 — Proper JPEG XR support
 
-- [ ] **3.1 Support functional decoder detection per platform.**
+- [x] **3.1 Support functional decoder detection per platform.**
   - [x] Use the verified Linux decoder paths and Docker packaging selected in Phase 0. Try FFmpeg when an actual JPEG XR decode proves support, and use the qualified Linux fallback where needed.
-  - [ ] Verify the selected decoder and intermediate across supported native Linux and container architectures and pixel formats. Reopen the Phase 0 packaging decision if the decoder cannot produce the precision needed for the approved HDR-to-SDR pipeline.
+  - [x] Verify the selected decoder and intermediate across supported native Linux and container architectures and pixel formats. Reopen the Phase 0 packaging decision if the decoder cannot produce the precision needed for the approved HDR-to-SDR pipeline.
   - [x] Verify actual fixture decoding, detection caching, and diagnostics for missing tools, unsupported pixel formats, and corrupt input.
 - [x] **3.2 Generate browser-compatible images.**
   - [x] Generate distinct thumbnail and full-resolution viewing renditions in the cache. Wire gallery, lightbox, and public share display to the appropriate assets with original downloads available.
@@ -140,8 +140,8 @@ The authenticated API fixture held a migration worker mid-check while login, cap
 - [x] **3.3 Handle dynamic range and color.**
   - [x] Inspect source color metadata and pixel format. Preserve precision through the intermediate stage, apply a validated HDR-to-SDR tone map when warranted, and label SDR output accurately.
   - [x] Verify representative SDR and HDR fixtures against reference dimensions and color or luminance checks. Investigate browser HDR support and advertise HDR display only after end-to-end validation.
-- [ ] **3.4 Degrade gracefully.**
-  - [ ] Fall back to a verified SDR companion when authorized and available. Phase 4 supplies verified relationships. Pending and unavailable states and the original download were verified.
+- [x] **3.4 Degrade gracefully.**
+  - [x] Fall back to a verified SDR companion when authorized and available. Phase 4 verified private fallback and the token-scoped JPEG derivative after restart with the JPEG XR decoder absent from PATH. Pending and unavailable states and original downloads remain covered.
   - [x] Verify missing decoder and malformed input are reported with backoff and do not affect startup or unrelated files.
 - [x] **3.5 Preserve public share compatibility.**
   - [x] Validate the share token, expiry, and associated original for the new rendition route. Preserve existing links, file endpoint behavior, authentication boundaries, no-store responses, and public rate limits.
@@ -153,18 +153,20 @@ The JPEG XR HTTP suite verified byte-identical original downloads, valid and leg
 
 ## Phase 4 — HDR and SDR capture grouping
 
-- [ ] **4.1 Verify companions conservatively.**
-  - [ ] Require same directory, exact original stem, PNG/JXR combination, compatible timestamps or capture identifiers, and corroborating metadata where available. Define handling of ambiguity, inconsistent dimensions, conflicting evidence, and inaccessible metadata.
-  - [ ] Verify true pairs, same-stem but unrelated files, case behavior, standalone JXR, and decoder-unavailable fallback.
-- [ ] **4.2 Add the logical capture projection.**
-  - [ ] Preserve the physical file records and stable variant references. Represent the SDR original, JXR original, thumbnail, compatible rendition and any proven HDR rendition in a logical record.
-  - [ ] Verify physical paths and bytes survive rescans, grouping changes, and upgrades.
-- [ ] **4.3 Update gallery and viewer behavior.**
-  - [ ] Show one tile per verified pair with grouping enabled. Use the PNG for ordinary SDR viewing and avoid redundant JXR rendering while preserving access to JXR variant viewing and downloads.
-  - [ ] Provide a grouping toggle and evidence-based format or HDR/SDR indicators. Verify the independent view restores every original.
-- [ ] **4.4 Preserve favorites, counts, and shares.**
-  - [ ] Project favorites on either variant onto one grouped item. Define explicit favorite toggling and ungrouping behavior that preserves pre-upgrade variant state. Distinguish logical capture counts from physical file counts.
-  - [ ] Verify v1.5.0 favorites on either or both originals, grouping off/on, and legacy share tokens that point to either file.
+- [x] **4.1 Verify companions conservatively.**
+  - [x] Require same directory, exact original stem, PNG/JXR combination, compatible timestamps or capture identifiers, and corroborating metadata where available. Define handling of ambiguity, inconsistent dimensions, conflicting evidence, and inaccessible metadata.
+  - [x] Verify true pairs, same-stem but unrelated files, case behavior, standalone JXR, and decoder-unavailable fallback.
+- [x] **4.2 Add the logical capture projection.**
+  - [x] Preserve the physical file records and stable variant references. Represent the SDR original, JXR original, thumbnail, compatible rendition and any proven HDR rendition in a logical record.
+  - [x] Verify physical paths and bytes survive rescans, grouping changes, and upgrades.
+- [x] **4.3 Update gallery and viewer behavior.**
+  - [x] Show one tile per verified pair with grouping enabled. Use the PNG for ordinary SDR viewing and avoid redundant JXR rendering while preserving access to JXR variant viewing and downloads.
+  - [x] Provide a grouping toggle and evidence-based format or HDR/SDR indicators. Verify the independent view restores every original.
+- [x] **4.4 Preserve favorites, counts, and shares.**
+  - [x] Project favorites on either variant onto one grouped item. Define explicit favorite toggling and ungrouping behavior that preserves pre-upgrade variant state. Distinguish logical capture counts from physical file counts.
+  - [x] Verify v1.5.0 favorites on either or both originals, grouping off/on, and legacy share tokens that point to either file.
+
+`npm run verify` passed 43/43 on Linux amd64 with Node 22 and 24 and on emulated ARM64 with Node 24. Fixtures verified exact-case matching, extension ambiguity, dimension and content conflicts, high-bit-depth PNG rejection, standalone JPEG XR, durable evidence invalidation, a restart without the JPEG XR decoder on PATH, grouped and individual favorites, byte-identical downloads, and token-scoped previews. Headless Edge exercised the grouping toggle, variant selection, favorite restoration, and a mobile share. In a read-only sample from the backup, the verifier accepted 11 of 12 candidate pairs and preserved all 24 original SHA-256 checksums. The packaged amd64 Docker smoke passed with persisted thumbnails, previews, renditions, and an existing share. Native Linux CI for the Phase 4 revision remains pending publication.
 
 ## Phase 5 — Intelligent capture-date detection
 

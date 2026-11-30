@@ -1,14 +1,19 @@
 (function () {
   let allCaptures = {};
   let currentItem = null;
+  let currentVariant = null;
+  let groupFavorites = Object.create(null);
   let currentDrillGame = null;
   let favorites = new Set();
   let siteUrl = '';
   let metaCache = {};
   let recentItems = [];
   let recentTotal = 0;
+  let physicalTotal = 0;
+  let recentGroupingVersion;
   let renderedRecentCount = 0;
   let recentLoading = false;
+  let recentSettled = Promise.resolve();
   let lightboxQueue = [];
   let lightboxIndex = -1;
   let platformFilter = 'All';
@@ -148,6 +153,7 @@
     $('folderLabel').textContent = cfg.capturesPath;
     $('folderInput').value = cfg.capturesPath;
     $('siteUrlInput').value = cfg.siteUrl || '';
+    $('groupCaptures').checked = cfg.groupCaptures !== false;
     populateSecuritySection(cfg);
   }
 
@@ -188,18 +194,19 @@
   }
 
   async function loadFavorites() {
-    const res = await fetch('/api/favorites');
+    const res = await fetch('/api/favorites?view=gallery');
     if (res.status === 401) { window.location.href = '/login'; return; }
-    favorites = new Set(await res.json());
+    const data = await res.json();
+    favorites = new Set(data.files);
+    groupFavorites = Object.assign(Object.create(null), data.groups);
   }
 
   async function loadCaptures(force) {
-    const res = await fetch(withRefreshParam('/api/captures', force));
+    const res = await fetch(withRefreshParam('/api/captures?view=gallery', force));
     if (res.status === 401) { window.location.href = '/login'; return; }
     allCaptures = await res.json();
     gameMeta = {};
     Object.keys(allCaptures).forEach(function (key) { gameMeta[key] = parsePlatform(key); });
-    pruneFavoritesToLoadedCaptures();
     updateCounts();
     renderPlatformPills();
     renderGamesGrid(Object.keys(allCaptures).sort());
@@ -207,7 +214,7 @@
 
   async function fetchRecentPage(offset, force) {
     try {
-      const res = await fetch(withRefreshParam('/api/captures/recent?offset=' + offset + '&limit=' + RECENT_PAGE_SIZE, force));
+      const res = await fetch(withRefreshParam('/api/captures/recent?view=gallery&offset=' + offset + '&limit=' + RECENT_PAGE_SIZE, force));
       if (res.status === 401) { window.location.href = '/login'; return null; }
       if (!res.ok) return null;
       return await res.json();
@@ -215,8 +222,16 @@
   }
 
   async function loadRecent(reset, force) {
-    if (recentLoading) return;
+    if (recentLoading) {
+      if (reset) {
+        await recentSettled;
+        return loadRecent(true, force);
+      }
+      return;
+    }
     recentLoading = true;
+    let finish;
+    recentSettled = new Promise(resolve => { finish = resolve; });
     updateRefreshButton();
     updateRecentMoreButton();
     try {
@@ -224,18 +239,26 @@
       // under the DOM. On success we mutate `recentItems` in place so existing
       // tile click handlers (which close over the array) keep seeing it.
       const offset = reset ? 0 : recentItems.length;
-      const page = await fetchRecentPage(offset, force);
+      let page = await fetchRecentPage(offset, force);
       if (!page) return;
+      if (!reset && page.groupingVersion !== recentGroupingVersion) {
+        page = await fetchRecentPage(0, false);
+        if (!page) return;
+        reset = true;
+      }
+      recentGroupingVersion = page.groupingVersion;
       if (reset) {
         recentItems.length = 0;
         renderedRecentCount = 0;
       }
       recentTotal = page.total;
+      physicalTotal = page.physicalTotal ?? page.total;
       for (let i = 0; i < page.items.length; i++) recentItems.push(page.items[i]);
       renderRecentGrid({ append: !reset });
       updateCounts();
     } finally {
       recentLoading = false;
+      finish();
       updateRecentMoreButton();
       updateRefreshButton();
     }
@@ -247,12 +270,12 @@
   }
 
   function versionKey(v) {
-    return v.total + ':' + v.games + ':' + v.maxMtime;
+    return [v.total, v.games, v.maxMtime, v.grouping, v.pairRevision].join(':');
   }
 
   async function fetchCapturesVersion(force) {
     try {
-      const res = await fetch(withRefreshParam('/api/captures/version', force));
+      const res = await fetch(withRefreshParam('/api/captures/version?view=gallery', force));
       if (!res.ok) return '';
       return versionKey(await res.json());
     } catch { return ''; }
@@ -266,25 +289,22 @@
     var recentCount = recentTotal || total;
     $('recentCount').textContent = recentCount;
     $('gamesCount').textContent  = games.length;
-    $('starredCount').textContent = favorites.size;
+    const starredCount = Object.values(allCaptures).reduce((sum, files) => sum + files.filter(isStarred).length, 0);
+    $('starredCount').textContent = starredCount;
+    $('groupingCounts').textContent = recentCount + (recentCount === 1 ? ' gallery item · ' : ' gallery items · ') +
+      physicalTotal + (physicalTotal === 1 ? ' original file' : ' original files');
     // Mobile tab badges
     var mbr = $('mBadgeRecent');
     if (mbr) {
       mbr.textContent = recentCount || '';
       $('mBadgeGames').textContent   = games.length || '';
-      $('mBadgeStarred').textContent = favorites.size || '';
+      $('mBadgeStarred').textContent = starredCount || '';
     }
   }
 
-  function pruneFavoritesToLoadedCaptures() {
-    if (favorites.size === 0) return;
-    var valid = new Set();
-    Object.keys(allCaptures).forEach(function (game) {
-      allCaptures[game].forEach(function (item) {
-        if (favorites.has(item.path)) valid.add(item.path);
-      });
-    });
-    favorites = valid;
+  function isStarred(item) {
+    if (!item.groupId) return favorites.has(item.path);
+    return groupFavorites[item.groupId] ?? (favorites.has(item.variants.png.path) || favorites.has(item.variants.jpegXr.path));
   }
 
   function syncActivePanelsAfterReload() {
@@ -456,7 +476,7 @@
     var games = Object.keys(allCaptures).sort();
     games.forEach(function (g) {
       allCaptures[g].forEach(function (f) {
-        if (favorites.has(f.path)) items.push(Object.assign({}, f, { game: g }));
+        if (isStarred(f)) items.push(Object.assign({}, f, { game: g }));
       });
     });
     items.sort(function (a, b) { return b.mtime - a.mtime; });
@@ -488,11 +508,12 @@
     var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=2';
     var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=2';
     var date       = formatDate(item.mtime);
-    var starred    = favorites.has(item.path);
+    var starred    = isStarred(item);
     var gameLabel   = ((gameMeta[item.game] && gameMeta[item.game].displayName) || parsePlatform(item.game).displayName).toUpperCase();
     var safeName    = escapeHtml(item.name);
     var safePath    = escapeHtml(item.path);
     var tileLabel   = escapeHtml(gameLabel.slice(0, 24));
+    var pairLabel   = item.groupId ? '<span class="badge">PNG + JXR</span>' : '';
     var ariaLabel   = escapeHtml('Open ' + item.name + ' from ' + gameLabel);
     var jpegXr     = /\.jxr$/i.test(item.path);
     var media      = item.type === 'video'
@@ -502,9 +523,9 @@
           ' data-fallback="' + fileUrl + '">');
     return '<div class="tile" role="button" tabindex="0" data-index="' + i + '" aria-label="' + ariaLabel + '">' +
       '<button type="button" class="tile-star' + (starred ? ' starred' : '') +
-        '" data-path="' + safePath + '" aria-label="' + (starred ? 'Unstar ' : 'Star ') + safeName +
+        '" data-path="' + safePath + '" data-group="' + escapeHtml(item.groupId || '') + '" aria-label="' + (starred ? 'Unstar ' : 'Star ') + safeName +
         '" title="' + (starred ? 'Unstar capture' : 'Star capture') + '">' + (starred ? '★' : '☆') + '</button>' +
-      media +
+      media + pairLabel +
       '<div class="tile-label">' +
         '<span class="tile-title">' + tileLabel + '</span>' +
         '<span class="tile-date">' + date + '</span>' +
@@ -522,7 +543,7 @@
       var starBtn = tile.querySelector('.tile-star');
       starBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        toggleFavorite(item.path);
+        toggleFavorite(item);
       });
 
       const jxrThumb = tile.querySelector('[data-jxr-thumb]');
@@ -580,26 +601,29 @@
   }
 
 
-  async function toggleFavorite(filePath) {
+  async function toggleFavorite(item) {
+    const filePath = item.path;
     try {
       var res = await fetch('/api/favorites/toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: filePath }),
+        body: JSON.stringify({ filePath, groupId: item.groupId }),
       });
       var data = await res.json();
+      if (res.status === 409) { await refreshLibrary(true); return; }
       if (!res.ok) return;
-      if (data.starred) favorites.add(filePath);
+      if (item.groupId) groupFavorites[item.groupId] = data.starred;
+      else if (data.starred) favorites.add(filePath);
       else favorites.delete(filePath);
       document.querySelectorAll('.tile-star').forEach(function (btn) {
-        if (btn.dataset.path === filePath) {
+        if (btn.dataset.path === filePath && btn.dataset.group === (item.groupId || '')) {
           btn.textContent = data.starred ? '★' : '☆';
           btn.classList.toggle('starred', data.starred);
           btn.setAttribute('aria-label', data.starred ? 'Unstar capture' : 'Star capture');
           btn.title = data.starred ? 'Unstar capture' : 'Star capture';
         }
       });
-      if (currentItem && currentItem.path === filePath) {
+      if (currentItem && currentItem.path === filePath && currentItem.groupId === item.groupId) {
         var lbStar = $('lbStar');
         lbStar.textContent = data.starred ? '★ STARRED' : '☆ STAR';
         lbStar.classList.toggle('starred', data.starred);
@@ -741,22 +765,10 @@
     lightboxQueue = queue ? queue.slice() : [];
     lightboxIndex = (idx !== undefined) ? idx : -1;
 
-    var fileUrl = '/files/' + encodeURIComponent(item.path);
-    lbContent.innerHTML = '';
-    const download = $('lbDownload');
-    download.href = fileUrl;
-    download.download = item.name;
-    download.hidden = !/\.jxr$/i.test(item.path);
-    if (item.type === 'video') {
-      lbContent.appendChild(buildVideoPlayer(fileUrl));
-    } else if (!download.hidden) {
-      lbContent.appendChild(buildJpegXrViewer(item.name, '/rendition/' + encodeURIComponent(item.path)));
-    } else {
-      var img = document.createElement('img');
-      img.src = fileUrl;
-      img.alt = item.name;
-      lbContent.appendChild(img);
-    }
+    const variant = $('lbVariant');
+    variant.hidden = !item.groupId;
+    variant.value = 'png';
+    showVariant(item.variants?.png || item);
 
     var parsedGame = gameMeta[item.game] || parsePlatform(item.game);
     var displayGame = parsedGame.displayName || item.game;
@@ -765,22 +777,47 @@
     $('lbPlatform').textContent = platform.toUpperCase();
     $('lbPlatform').hidden = !platform;
     $('lbPlatformSep').hidden = !platform;
-    $('lbName').textContent = item.name;
     $('lbDate').textContent = formatLightboxDate(item.mtime);
 
-    var starred = favorites.has(item.path);
+    var starred = isStarred(item);
     $('lbStar').textContent = starred ? '★ STARRED' : '☆ STAR';
     $('lbStar').classList.toggle('starred', starred);
     $('lbStar').setAttribute('aria-label', starred ? 'Unstar capture' : 'Star capture');
-
-    $('lbDetail').hidden = true;
-    $('lbMetaSep2').hidden = true;
-    fetchFileMeta(item.path);
 
     updateNavArrows();
     lbMeta.hidden = false;
     openDialog(lightbox, $('lbClose'));
   }
+
+  function showVariant(variant) {
+    currentVariant = variant;
+    const fileUrl = '/files/' + encodeURIComponent(variant.path);
+    const jpegXr = /\.jxr$/i.test(variant.path);
+    const download = $('lbDownload');
+    download.href = fileUrl;
+    download.download = variant.name;
+    download.hidden = !jpegXr && !currentItem.groupId;
+    lbContent.replaceChildren();
+    if (variant.type === 'video') {
+      lbContent.appendChild(buildVideoPlayer(fileUrl));
+    } else if (jpegXr) {
+      lbContent.appendChild(buildJpegXrViewer(variant.name, '/rendition/' + encodeURIComponent(variant.path)));
+    } else {
+      const img = document.createElement('img');
+      img.src = fileUrl;
+      img.alt = variant.name;
+      lbContent.appendChild(img);
+    }
+    $('lbName').textContent = variant.name;
+    $('lbDetail').hidden = true;
+    $('lbMetaSep2').hidden = true;
+    fetchFileMeta(variant.path);
+  }
+
+  $('lbVariant').addEventListener('change', function () {
+    const variant = currentItem?.variants?.[this.value];
+    if (variant) showVariant(variant);
+  });
 
   function closeLightbox() {
     var vid = lbContent.querySelector('.vplayer-video');
@@ -798,6 +835,7 @@
     $('lbDetail').hidden = true;
     $('lbMetaSep2').hidden = true;
     currentItem = null;
+    currentVariant = null;
     lightboxQueue = [];
     lightboxIndex = -1;
   }
@@ -810,7 +848,7 @@
       } catch { metaCache[filePath] = null; }
     }
     var m = metaCache[filePath];
-    if (!m || !currentItem || currentItem.path !== filePath) return;
+    if (!m || currentVariant?.path !== filePath) return;
     var parts = [m.size];
     if (m.dimensions) parts.push(m.dimensions);
     if (m.duration) parts.push(m.duration);
@@ -828,7 +866,7 @@
 
   $('lbStar').addEventListener('click', function () {
     if (!currentItem) return;
-    toggleFavorite(currentItem.path);
+    toggleFavorite(currentItem);
   });
 
   document.addEventListener('keydown', function (e) {
@@ -842,7 +880,7 @@
     // ←/→ always navigate items; j/l seek video ±5s; space/k play-pause; m mute; f fullscreen
     if (!lightbox.classList.contains('open') || shareModal.classList.contains('open')) return;
     var activeTag = document.activeElement && document.activeElement.tagName;
-    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
     var vid = lbContent.querySelector('.vplayer-video');
     if (e.key === 'ArrowLeft')  { e.preventDefault(); navigateLightbox(-1); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); navigateLightbox(+1); return; }
@@ -868,12 +906,13 @@
 
   // ── Share ──────────────────────────────────────────────────────────────
   $('lbShare').addEventListener('click', async function () {
-    if (!currentItem) return;
+    if (!currentVariant) return;
+    const filePath = currentVariant.path;
     try {
       var res = await fetch('/api/share', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: currentItem.path }),
+        body: JSON.stringify({ filePath }),
       });
       var data = await res.json();
       if (!res.ok) { alert(data.error || 'failed'); return; }
@@ -1022,6 +1061,25 @@
       refreshLibrary(true);
     });
   }
+
+  $('groupCaptures').addEventListener('change', async function () {
+    const enabled = this.checked;
+    this.disabled = true;
+    const message = $('groupingMsg');
+    message.textContent = '';
+    try {
+      const res = await fetch('/api/config/grouping', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
+      });
+      if (!res.ok) throw new Error('Could not save grouping');
+      if (refreshInFlight) await refreshInFlight;
+      recentTotal = 0;
+      await refreshLibrary(true);
+    } catch {
+      this.checked = !enabled;
+      message.textContent = 'Could not update capture grouping.';
+    } finally { this.disabled = false; }
+  });
 
   $('saveFolderBtn').addEventListener('click', async function () {
     var newPath = $('folderInput').value.trim();
@@ -1195,7 +1253,7 @@
 
     setInterval(async function () {
       try {
-        var res = await fetch('/api/captures/version');
+        var res = await fetch('/api/captures/version?view=gallery');
         if (!res.ok) return;
         var newVersion = versionKey(await res.json());
         if (newVersion === capturesVersion) return;

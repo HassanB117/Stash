@@ -16,9 +16,11 @@ const {
   ensurePrivateDirectory,
   getPlatformInfo,
 } = require('./lib/runtime');
-const { libraryIdentity, requireSeparateStorage, FORMATS } = require('./lib/cache-identity');
+const { CaptureGroups } = require('./lib/capture-groups');
+const { readJson } = require('./lib/cache-files');
+const { libraryIdentity, requireSeparateStorage, sourceSignature, withPinnedSource, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
-const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
+const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
   isPathInside,
@@ -734,6 +736,61 @@ app.get('/api/version', csrfLimiter, (req, res) => {
 
 const SCAN_GAME_CONCURRENCY = 8;
 
+function directoryStamp(dir) {
+  const stat = fs.statSync(dir, { bigint: true });
+  return [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs].join('/');
+}
+
+const captureGroups = new CaptureGroups(getCache().lock.path);
+const groupFavoritesPath = path.join(getCache().lock.path, 'group-favorites.json');
+let galleryCache;
+function galleryProjection(snapshot, root, grouping) {
+  let library;
+  try { library = libraryIdentity(root); }
+  catch { return { games: snapshot, relationships: new Map(), pending: new Set() }; }
+  const revision = captureGroups.revision;
+  if (galleryCache?.snapshot === snapshot && galleryCache.namespace === library.namespace &&
+      galleryCache.revision === revision && galleryCache.grouping === grouping) return galleryCache.value;
+  const value = captureGroups.project(snapshot, library, grouping);
+  galleryCache = { snapshot, namespace: library.namespace, revision, grouping, value };
+  return value;
+}
+
+function currentCompanion(cfg, relative) {
+  const dir = path.posix.dirname(relative);
+  const files = captureCache.value[dir];
+  if (!files?.pairable || captureCache.key !== path.resolve(cfg.capturesPath)) return null;
+  try {
+    const library = libraryIdentity(cfg.capturesPath);
+    if (directoryStamp(path.join(library.real, dir)) !== files.directoryStamp) return null;
+    return captureGroups.match(captureCache.value, library, relative);
+  } catch { return null; }
+}
+
+function groupFavorites() {
+  try {
+    const values = readJson(groupFavoritesPath, 1048576);
+    return Object.assign(Object.create(null), Object.fromEntries(Object.entries(values)
+      .filter(([key, value]) => /^[a-f0-9]{64}$/.test(key) && typeof value === 'boolean')));
+  } catch { return Object.create(null); }
+}
+
+function sharedJpegXrPaths(root) {
+  const real = libraryIdentity(root).real;
+  const paths = new Set();
+  const now = Date.now();
+  for (const [token, row] of Object.entries(loadShares())) {
+    if (!isShareToken(token) || !(row?.expires_at >= now) ||
+        typeof row.file_path !== 'string' || !/\.jxr$/i.test(row.file_path)) continue;
+    if (row.abs_path) {
+      if (row.root_real_path && row.root_real_path !== real) continue;
+      if (!row.root_real_path && resolveCaptureFile(row.file_path, { capturesPath: root }) !== row.abs_path) continue;
+    }
+    paths.add(row.file_path);
+  }
+  return paths;
+}
+
 async function scanCapturesFromDir(capturesDir) {
   let topEntries;
   try {
@@ -742,7 +799,7 @@ async function scanCapturesFromDir(capturesDir) {
     return {};
   }
   const games = topEntries.filter(d => d.isDirectory());
-  const result = {};
+  const result = Object.create(null);
 
   let cursor = 0;
   async function worker() {
@@ -750,23 +807,31 @@ async function scanCapturesFromDir(capturesDir) {
       const game = games[cursor++];
       const gameDir = path.join(capturesDir, game.name);
       try {
+        const stamp = directoryStamp(gameDir);
+        let complete = true;
         const files = await fs.promises.readdir(gameDir);
         const candidates = files.filter(f => ALLOWED_EXT.has(path.extname(f).toLowerCase()));
         const statted = await Promise.all(candidates.map(async f => {
           try {
             const ext = path.extname(f).toLowerCase();
-            const stat = await fs.promises.lstat(path.join(gameDir, f));
+            const stat = await fs.promises.lstat(path.join(gameDir, f), { bigint: true });
             if (!stat.isFile()) return null;
-            return {
+            const file = {
               name: f,
               path: `${game.name}/${f}`,
               type: VIDEO_EXT.has(ext) ? 'video' : 'image',
-              mtime: stat.mtimeMs,
+              mtime: Number(stat.mtimeNs) / 1e6,
             };
-          } catch { return null; }
+            Object.defineProperty(file, 'signature', { value: sourceSignature(stat) });
+            return file;
+          } catch { complete = false; return null; }
         }));
         const good = statted.filter(Boolean).sort((a, b) => b.mtime - a.mtime);
-        if (good.length > 0) result[game.name] = good;
+        if (good.length > 0) {
+          const unchanged = complete && stamp === directoryStamp(gameDir);
+          Object.defineProperties(good, { pairable: { value: unchanged }, directoryStamp: { value: stamp } });
+          result[game.name] = good;
+        }
       } catch { /* skip unreadable game dir */ }
     }
   }
@@ -826,15 +891,55 @@ async function renderLibrary(options = {}) {
     await maintainCache(root);
   } else store.prepare(libraryIdentity(root));
   const snapshot = await getCapturesSnapshot(true);
-  if (currentRoot()) {
-    await pregenerate(snapshot, root, { ...options, generations, currentRoot });
-    await migration.refresh(store);
-    await store.survey();
+  if (!currentRoot()) return;
+  const grouping = loadConfig()?.groupCaptures !== false;
+  const shared = sharedJpegXrPaths(root);
+  const render = (skip, selectCompanion) =>
+    pregenerate(snapshot, root, { ...options, generations, currentRoot, skip, selectCompanion });
+  const sharedCompanion = relative => shared.has(relative) ? currentCompanion(loadConfig(), relative)?.png : null;
+  if (!options.category && grouping) {
+    const initial = galleryProjection(snapshot, root, true);
+    const library = libraryIdentity(root);
+    const verify = captureGroups.verify(snapshot, library, async file => {
+      const existing = lookup(root, file.path, 'thumbnail');
+      if (existing) return existing;
+      await pregenerate({ candidate: [file] }, root, { category: 'thumbnail', generations, currentRoot });
+      return lookup(root, file.path, 'thumbnail');
+    }, () => currentRoot() && loadConfig()?.groupCaptures !== false);
+    const skip = file => initial.pending.has(file.path) ||
+      (initial.relationships.get(file.path)?.jxr.path === file.path && !shared.has(file.path));
+    await Promise.all([verify, render(skip, sharedCompanion)]);
+    if (!currentRoot()) return;
+    const checked = galleryProjection(snapshot, root, loadConfig()?.groupCaptures !== false);
+    await render(file => !initial.pending.has(file.path) ||
+      (checked.relationships.get(file.path)?.jxr.path === file.path && !shared.has(file.path)), sharedCompanion);
+  } else {
+    await render();
   }
+  await migration.refresh(store);
+  await store.survey();
 }
 
 function queueLibrary(options) {
   renderLibrary(options).catch(err => term.logError('render', err.message));
+}
+
+async function renderSharedJpegXrs() {
+  const cfg = loadConfig();
+  if (!cfg?.capturesPath) return;
+  const root = cfg.capturesPath;
+  const paths = sharedJpegXrPaths(root);
+  if (!paths.size) return;
+  const currentRoot = () => loadConfig()?.capturesPath === root;
+  // Share discovery reuses the existing scan. It does not scan the library.
+  if (captureCache.key !== path.resolve(root)) return;
+  const projection = galleryProjection(captureCache.value, root, cfg.groupCaptures !== false);
+  const shared = [...paths].filter(relative => cfg.groupCaptures === false || !projection.pending.has(relative))
+    .map(relative => ({ path: relative, type: 'image', mtime: 0 }));
+  await pregenerate({ shared }, root, {
+    category: 'rendition', currentRoot, limit: PREGENERATE_THUMBS_LIMIT,
+    selectCompanion: relative => currentCompanion(cfg, relative)?.png,
+  });
 }
 
 function queueMaintenance() {
@@ -842,7 +947,9 @@ function queueMaintenance() {
   if (PREGENERATE_THUMBS) queueLibrary({ limit: PREGENERATE_THUMBS_LIMIT, maintenance: true });
   else {
     const root = loadConfig().capturesPath;
-    migrateLegacy(root, () => loadConfig()?.capturesPath === root).then(() => maintainCache(root))
+    const current = () => loadConfig()?.capturesPath === root;
+    Promise.all([getCapturesSnapshot(true), migrateLegacy(root, current)])
+      .then(() => { if (current()) return maintainCache(root); })
       .catch(err => term.logWarn('cache', err.message));
   }
 }
@@ -1009,8 +1116,11 @@ app.get('/api/captures', requireAuth, (req, res, next) => {
   if (shouldForceRefresh(req)) return mutationLimiter(req, res, next);
   next();
 }, async (req, res) => {
-  try { res.json(await getCapturesSnapshot(shouldForceRefresh(req))); }
-  catch { res.status(500).json({ error: 'scan failed' }); }
+  try {
+    const physical = await getCapturesSnapshot(shouldForceRefresh(req));
+    const cfg = loadConfig();
+    res.json(req.query.view === 'gallery' ? galleryProjection(physical, cfg.capturesPath, cfg.groupCaptures !== false).games : physical);
+  } catch { res.status(500).json({ error: 'scan failed' }); }
 });
 
 app.get('/api/captures/recent', requireAuth, (req, res, next) => {
@@ -1020,6 +1130,11 @@ app.get('/api/captures/recent', requireAuth, (req, res, next) => {
   let snapshot;
   try { snapshot = await getCapturesSnapshot(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
+  const physicalTotal = Object.values(snapshot).reduce((count, files) => count + files.length, 0);
+  if (req.query.view === 'gallery') {
+    const cfg = loadConfig();
+    snapshot = galleryProjection(snapshot, cfg.capturesPath, cfg.groupCaptures !== false).games;
+  }
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const limit  = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 120));
 
@@ -1040,7 +1155,7 @@ app.get('/api/captures/recent', requireAuth, (req, res, next) => {
       const files = gameEntries[i][1];
       const cur = cursors[i];
       if (cur < files.length) {
-        if (files[cur].mtime > bestMtime) {
+        if (bestGameIdx === -1 || files[cur].mtime > bestMtime) {
           bestMtime = files[cur].mtime;
           bestGameIdx = i;
         }
@@ -1056,7 +1171,7 @@ app.get('/api/captures/recent', requireAuth, (req, res, next) => {
     cursors[bestGameIdx]++;
   }
 
-  res.json({ total: totalCount, items: result });
+  res.json({ total: totalCount, items: result, ...(req.query.view === 'gallery' && { physicalTotal, groupingVersion: (loadConfig()?.groupCaptures !== false) + ':' + captureGroups.revision }) });
 });
 
 app.get('/api/captures/version', requireAuth, async (req, res) => {
@@ -1069,7 +1184,17 @@ app.get('/api/captures/version', requireAuth, async (req, res) => {
     total += files.length;
     if (files.length > 0 && files[0].mtime > maxMtime) maxMtime = files[0].mtime;
   }
-  res.json({ total, games: Object.keys(snapshot).length, maxMtime });
+  const version = { total, games: Object.keys(snapshot).length, maxMtime };
+  if (req.query.view === 'gallery') {
+    const cfg = loadConfig();
+    const grouping = cfg.groupCaptures !== false;
+    const { games } = galleryProjection(snapshot, cfg.capturesPath, grouping);
+    version.physicalTotal = total;
+    version.total = Object.values(games).reduce((count, files) => count + files.length, 0);
+    version.grouping = grouping;
+    version.pairRevision = captureGroups.revision;
+  }
+  res.json(version);
 });
 
 app.get('/api/config', requireAuth, (req, res) => {
@@ -1081,12 +1206,21 @@ app.get('/api/config', requireAuth, (req, res) => {
     capturesPath: cfg.capturesPath,
     siteUrl: cfg.siteUrl || '',
     renderMode: normalizeRenderMode(cfg.renderMode),
+    groupCaptures: cfg.groupCaptures !== false,
     hardwareDevice: normalizeHardwareDevice(cfg.hardwareDevice),
     trustProxy: trustProxySaved,
     cookieSecure: cookieSecureSaved,
     trustProxyManagedByEnv: envIsSet('TRUST_PROXY'),
     cookieSecureManagedByEnv: envIsSet('SESSION_COOKIE_SECURE'),
   });
+});
+
+app.post('/api/config/grouping', requireAuth, mutationLimiter, requireCsrf, (req, res) => {
+  if (typeof req.body?.enabled !== 'boolean') return res.status(400).json({ error: 'Expected a grouping setting' });
+  const cfg = loadConfig();
+  cfg.groupCaptures = req.body.enabled;
+  saveConfig(cfg);
+  res.json({ enabled: cfg.groupCaptures });
 });
 
 app.get('/api/render-capabilities', requireAuth, async (req, res) => {
@@ -1204,7 +1338,10 @@ app.post('/api/config/security', requireAuth, mutationLimiter, requireCsrf, (req
   res.json({ ok: true, restartRequired: true });
 });
 
-app.get('/api/favorites', requireAuth, (req, res) => res.json(loadFavorites()));
+app.get('/api/favorites', requireAuth, (req, res) => {
+  const files = loadFavorites();
+  res.json(req.query.view === 'gallery' ? { files, groups: groupFavorites() } : files);
+});
 
 app.post('/api/favorites/toggle', requireAuth, mutationLimiter, requireCsrf, (req, res) => {
   const { filePath } = req.body;
@@ -1215,6 +1352,17 @@ app.post('/api/favorites/toggle', requireAuth, mutationLimiter, requireCsrf, (re
   const canonical = canonicalCaptureRelPath(fullPath, cfg);
   if (!canonical) return res.status(400).json({ error: 'invalid path' });
   const favs = loadFavorites();
+  if (req.body.groupId !== undefined) {
+    const pair = cfg.groupCaptures !== false && currentCompanion(cfg, canonical);
+    if (!pair || req.body.groupId !== pair.id) return res.status(409).json({ error: 'Capture grouping changed' });
+    const groups = groupFavorites();
+    const starred = !(groups[pair.id] ?? (favs.includes(pair.png.path) || favs.includes(pair.jxr.path)));
+    groups[pair.id] = starred;
+    const keys = Object.keys(groups);
+    if (keys.length > 10000) return res.status(507).json({ error: 'Grouped favorites storage limit reached' });
+    writeJsonFileSync(groupFavoritesPath, groups);
+    return res.json({ starred });
+  }
   const idx = favs.indexOf(canonical);
   const starred = idx === -1;
   if (starred) favs.push(canonical);
@@ -1310,13 +1458,31 @@ function sendDerivative(res, next, file, category, privateView) {
   });
 }
 
-function sendJpegXrRendition(res, next, root, relative, privateView) {
+async function sendJpegXrRendition(res, next, root, relative, privateView) {
   try {
     const file = lookup(root, relative, 'rendition', { exact: !privateView });
     if (file) return sendDerivative(res, next, file, 'rendition', privateView);
+    const cfg = loadConfig();
+    const pair = cfg?.capturesPath === root && currentCompanion(cfg, relative);
+    if (pair?.jxr.path === relative) {
+      if (privateView) {
+        const library = libraryIdentity(root);
+        const source = { relative: pair.png.path, signature: pair.png.signature };
+        res.type('png');
+        return await withPinnedSource(library, source, png => new Promise(resolve => {
+          res.sendFile(png, { cacheControl: false, lastModified: false, etag: false }, err => {
+            if (err && !res.headersSent) res.status(404).end();
+            else if (err) next(err);
+            resolve();
+          });
+        }));
+      }
+      const shared = lookupCompanionRendition(root, pair);
+      if (shared) return sendDerivative(res, next, shared, 'rendition', false);
+    }
     const state = jpegXrStatus(root, relative);
     return res.status(state === 'pending' ? 202 : state === 'missing' ? 404 : 422).json({ state });
-  } catch { return res.status(404).json({ state: 'missing' }); }
+  } catch { return res.status(404).type('json').json({ state: 'missing' }); }
 }
 
 app.get('/rendition/*', requireAuth, thumbLimiter, (req, res, next) => {
@@ -1433,6 +1599,16 @@ function startServer() {
     const timer = setInterval(queueMaintenance, 5 * 60 * 1000);
     timer.unref();
     server.once('close', () => clearInterval(timer));
+    if (PREGENERATE_THUMBS) {
+      let sharePass;
+      const shareTimer = setInterval(() => {
+        if (sharePass) return;
+        sharePass = renderSharedJpegXrs().catch(err => term.logWarn('render', err.message))
+          .finally(() => { sharePass = null; });
+      }, 5000);
+      shareTimer.unref();
+      server.once('close', () => clearInterval(shareTimer));
+    }
 
     // Warm the cross-platform tool/encoder probe even before setup so missing
     // media tools are reported once and setup can reuse the cached result.

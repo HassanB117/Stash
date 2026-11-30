@@ -162,7 +162,36 @@ The tone curve preserves the linear RGB channels up to a peak of 0.75 scRGB (60 
 
 The synthetic scRGB fixture uses eight vertical patches in a 640×360 little-endian uncompressed TIFF with four half-float channels and alpha 1. The RGB patch values are black, neutral levels 0.18, 0.75, 1, 2 and 6, followed by (2, 1, 0.25) and (0.3, 0.05, 0.8). The pinned encoder creates `jpeg-xr-scrgb.jxr` with `JxrEncApp -i patches.tif -o jpeg-xr-scrgb.jxr -c 25 -q 1 -a 2`. Regression tests check neutral patch centers after rendering and the highlight curve's saturated-color behavior. The fixture has synthetic content suitable for redistribution.
 
-Renditions reuse the Phase 1 worker bounds, generation fencing, backoff and atomic cache. The JPEG XR thumbnail recipe is bumped independently of other thumbnail recipes. Migration retains old JPEG XR bytes and schedules fresh color-qualified outputs. Public rendition lookups resolve the token's original and use a private no-store policy. Verified companion fallback depends on Phase 4's source relationship evidence.
+Renditions reuse the Phase 1 worker bounds, generation fencing, backoff and atomic cache. The JPEG XR thumbnail recipe is bumped independently of other thumbnail recipes. Migration retains old JPEG XR bytes and schedules fresh color-qualified outputs. Public rendition lookups resolve the token's original and use a private no-store policy. Phase 4 uses verified companion evidence for private previews and token-scoped JPEG derivatives.
+
+## Implemented Phase 4 capture grouping
+
+`lib/capture-groups.js` verifies pairs in the background. A candidate requires an
+exact case-sensitive stem in one directory, one PNG, one JPEG XR, and source
+mtimes within two seconds. The PNG must have 8-bit samples and compatible color metadata. The verifier checks source and oriented dimensions,
+then compares 64×64 RGB samples from the PNG and the qualified JPEG XR thumbnail.
+It uses luminance and edge correlation, with a path for tone curves that preserve
+local contrast order across the image. A chroma check rejects color conflicts.
+Low-detail or inconclusive results remain independent. A bounded decision cache
+stores positive and negative evidence by the library namespace and the two
+physical signatures. Failed checks retry after backoff. Publication checks the
+current source signatures. Before using a companion for a request, the server
+also checks that the directory stamp matches the complete scan.
+
+The gallery opts in to the logical projection with `view=gallery`. Config
+controls grouping, which defaults to enabled. The PNG is the primary gallery
+item and the JPEG XR remains a selectable original. Verified pairs skip
+redundant JPEG XR generation during general pregeneration. Separate background
+work prepares a compatible JPEG for an active share when needed. The JPEG's
+cache identity includes both the shared original and the verified PNG
+revision. A private request can use the verified PNG directly. A public token
+gets only its original or its generated JPEG. Existing physical API calls and
+download endpoints keep their original ownership rules.
+
+Grouped favorites live in `group-favorites.json` under app state. A group
+inherits the star on either original until explicitly overridden. Switching
+grouping off reveals the individual stars from `favorites.json`. Overrides are
+scoped to the library namespace and the exact two variant paths.
 
 ## Expected file changes
 
