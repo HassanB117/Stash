@@ -1,7 +1,7 @@
 # Stash v2.0.0 — Library Reliability Update
 
 - **Release status** — Phases 0 through 6 are complete. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 39 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Development progress** — 39 of 56 numbered implementation work items verified. Subtasks and release gates are tracked separately.
 - **Current phase** — Phase 7 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 6 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46376984406).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v2.0.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
@@ -52,6 +52,7 @@ The checks below are the historical v1.5.0 baseline. Phase 0 establishes the Lin
 | 6. Refresh | Uses shared source signatures and logical records. Establishes the complete-scan contract for Phase 1 and 2 cleanup and publishes inventory changes to the queue. |
 | 7. Metadata | Extract the bounded probe service early for Phases 3–5. Finish routes and the mobile lightbox once the logical records stabilize. |
 | 8. Dashboard | Consumes real scanner, migration, queue, decoder, metadata, cleanup, and cache statistics. |
+| 8A. Website redesign | Start after the Phase 8 dashboard is complete. Complete the redesign before Phase 9 hardening and Phase 10 regression and browser verification. |
 | 9–11. Hardening and release | Complete Runtime and Dependency Modernization (9.4) before the final Phase 10 regression and performance runs. Add regression tests incrementally. Measure the v1.5.0 baseline before significant optimization. Complete security review, Linux and Docker compatibility tests, browser checks, docs, and versioning before release approval. |
 
 ## Phase 0 — Platform Consolidation and Codebase Cleanup
@@ -253,6 +254,16 @@ Headless Edge verified the basic summary and keyboard disclosure, mobile panel b
 - [ ] **8.4 Keep the dashboard lightweight and protected.**
   - [ ] Poll while visible with one in-flight request, pause in the background, and back off on errors. Serve existing counters instead of triggering work from status reads.
   - [ ] Reuse authentication, CSRF and route rate limits. Keep the existing dark UI and verify accessibility on desktop and mobile.
+
+## Phase 8A — Website redesign
+
+- [ ] **8A.1 Choose a new theme and visual direction.**
+  - [ ] Decide the theme with the project owner at phase kickoff. Define typography, color, spacing, and component styles for a complete redesign.
+- [ ] **8A.2 Redesign the web experience.**
+  - [ ] Rework navigation and layout across Recent, Games, Starred, the lightbox, settings, the background tasks dashboard, setup, sign-in, and public share pages. Apply the new theme consistently across desktop and mobile layouts.
+  - [ ] Preserve existing workflows, permissions, URLs, and capture-library behavior.
+- [ ] **8A.3 Verify the redesigned experience.**
+  - [ ] Check keyboard navigation, focus, contrast, readable text, responsive layouts, and empty, loading, and error states. Verify browsing, playback, sharing, and dashboard controls before the full Phase 10 regression run.
 
 ## Phase 9 — Performance, quality, and security
 
