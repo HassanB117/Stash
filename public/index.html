@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Rajdhani:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/style.css?v=capture-groups-4">
+<link rel="stylesheet" href="/style.css?v=capture-dates-5">
 </head>
 <body class="app-shell">
 
@@ -110,10 +110,31 @@
       <div class="lb-meta-sep" id="lbPlatformSep" hidden></div>
       <span class="lb-meta-name" id="lbName"></span>
       <div class="lb-meta-sep"></div>
-      <span class="lb-meta-date" id="lbDate"></span>
+      <button type="button" class="lb-meta-date capture-date-button" id="lbDate" aria-label="Inspect or edit capture date"></button>
       <div class="lb-meta-sep" id="lbMetaSep2" hidden></div>
       <span class="lb-meta-detail" id="lbDetail" hidden></span>
     </div>
+  </div>
+
+  <div class="modal" id="dateModal" role="dialog" aria-modal="true" aria-labelledby="dateTitle" aria-hidden="true">
+    <form class="modal-card" id="dateForm">
+      <div class="modal-title" id="dateTitle">CAPTURE DATE</div>
+      <div class="modal-sub" id="dateOriginal"></div>
+      <dl class="capture-date-details">
+        <dt>Detected capture</dt><dd id="dateDetected">—</dd>
+        <dt>File modified</dt><dd id="dateModified">—</dd>
+        <dt>Source</dt><dd id="dateEvidence">—</dd>
+      </dl>
+      <label for="dateInput">Date and time</label>
+      <input type="text" id="dateInput" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="dateHint" disabled required>
+      <p class="settings-msg" id="dateHint"></p>
+      <p class="settings-msg" id="dateMsg" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button type="button" class="ghost" id="dateReset" disabled>RESET</button>
+        <button type="submit" id="dateSave" disabled>SAVE</button>
+        <button type="button" class="ghost" id="dateClose">CLOSE</button>
+      </div>
+    </form>
   </div>
 
   <!-- ── Share modal ───────────────────────────────────────────────── -->
@@ -148,6 +169,14 @@
         <label for="groupCaptures"><input type="checkbox" id="groupCaptures"> Group matching PNG and JPEG XR captures</label>
         <div class="settings-msg" id="groupingCounts"></div>
         <div class="settings-msg" id="groupingMsg" aria-live="polite"></div>
+      </div>
+
+      <div class="settings-section">
+        <label for="captureTimezone">CAPTURE TIMEZONE</label>
+        <input type="text" id="captureTimezone" maxlength="120" placeholder="Europe/Paris" spellcheck="false" autocomplete="off" aria-describedby="captureTimezoneHint">
+        <div class="settings-msg" id="captureTimezoneHint">Use the timezone recorded in your local capture clocks. Leave blank to skip dates with no timezone.</div>
+        <div class="modal-actions"><button type="button" id="saveCaptureTimezone">SAVE</button></div>
+        <div class="settings-msg" id="captureTimezoneMsg" aria-live="polite"></div>
       </div>
 
       <div class="settings-section">
@@ -265,6 +294,6 @@
   </nav>
 
   <script src="/common.js?v=jpeg-xr-3"></script>
-  <script src="/app.js?v=capture-groups-4"></script>
+  <script src="/app.js?v=capture-dates-5"></script>
 </body>
 </html>

@@ -218,6 +218,27 @@ still download the original they were created for. A JPEG XR share can show a
 generated JPEG from a verified companion. Its preview is prepared by background
 work, so a new share may show a pending state briefly.
 
+### Capture dates
+
+Stash sorts Recent, Games and Starred by capture date, using a manual correction,
+then a recognized filename, then qualifying embedded capture metadata, then the
+original file's modification time. The date in the lightbox opens the date editor.
+It shows the detected date, its source and timezone when available, and the file
+modification date. Save a correction or restore the detected date there.
+
+Set **Settings → Capture timezone** to an IANA timezone such as `Europe/Paris`
+when your capture filenames or camera metadata use that local clock. The default
+is blank. Dates without a known timezone, including repeated and skipped local
+times at daylight-saving transitions, fall back to the next source. You can add
+`Z` or an offset such as `+02:00` when entering a correction. A correction with no
+offset uses the configured timezone, or UTC if it is blank.
+
+Date corrections live in `STASH_DATA_DIR/capture-dates.json` and leave originals
+and generated media untouched. Include this file in state backups. Re-enter a
+correction if you rename, replace or relocate its original. For grouped captures,
+select an original format in the lightbox to edit that variant's date. The group
+uses the strongest available date, with the PNG breaking ties.
+
 ### JPEG XR viewing
 
 Stash renders JPEG XR thumbnails and full-resolution SDR JPEGs in the background.

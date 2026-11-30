@@ -2234,3 +2234,15 @@ main.grid > .tile > video {
 }
 .lb-variant[hidden] { display: none; }
 .settings-section input[type="checkbox"] { width: auto; }
+
+.capture-date-button {
+  background: transparent;
+  border: 0;
+  padding: 0 3px;
+  clip-path: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.capture-date-details { margin: 14px 0; }
+.capture-date-details dt { color: var(--text-dim); }
+.capture-date-details dd { margin: 2px 0 9px; overflow-wrap: anywhere; }

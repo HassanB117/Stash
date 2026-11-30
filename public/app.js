@@ -10,7 +10,10 @@
   let recentItems = [];
   let recentTotal = 0;
   let physicalTotal = 0;
-  let recentGroupingVersion;
+  let recentRevision;
+  let galleryRevision;
+  let captureTimezone = '';
+  let dateEditor;
   let renderedRecentCount = 0;
   let recentLoading = false;
   let recentSettled = Promise.resolve();
@@ -72,6 +75,7 @@
 
   const grid            = $('grid');
   const lightbox        = $('lightbox');
+  const dateModal       = $('dateModal');
   const lbContent       = $('lbContent');
   const lbMeta          = $('lbMeta');
   const shareModal      = $('shareModal');
@@ -154,6 +158,8 @@
     $('folderInput').value = cfg.capturesPath;
     $('siteUrlInput').value = cfg.siteUrl || '';
     $('groupCaptures').checked = cfg.groupCaptures !== false;
+    captureTimezone = cfg.captureTimezone || '';
+    $('captureTimezone').value = captureTimezone;
     populateSecuritySection(cfg);
   }
 
@@ -204,7 +210,9 @@
   async function loadCaptures(force) {
     const res = await fetch(withRefreshParam('/api/captures?view=gallery', force));
     if (res.status === 401) { window.location.href = '/login'; return; }
+    if (!res.ok) return;
     allCaptures = await res.json();
+    galleryRevision = res.headers.get('X-Capture-Revision');
     gameMeta = {};
     Object.keys(allCaptures).forEach(function (key) { gameMeta[key] = parsePlatform(key); });
     updateCounts();
@@ -214,7 +222,10 @@
 
   async function fetchRecentPage(offset, force) {
     try {
-      const res = await fetch(withRefreshParam('/api/captures/recent?view=gallery&offset=' + offset + '&limit=' + RECENT_PAGE_SIZE, force));
+      const query = new URLSearchParams({ view: 'gallery', offset, limit: RECENT_PAGE_SIZE });
+      if (offset && recentRevision) query.set('revision', recentRevision);
+      const res = await fetch(withRefreshParam('/api/captures/recent?' + query, force));
+      if (res.status === 409 && offset) return { restart: true };
       if (res.status === 401) { window.location.href = '/login'; return null; }
       if (!res.ok) return null;
       return await res.json();
@@ -241,12 +252,12 @@
       const offset = reset ? 0 : recentItems.length;
       let page = await fetchRecentPage(offset, force);
       if (!page) return;
-      if (!reset && page.groupingVersion !== recentGroupingVersion) {
+      if (!reset && (page.restart || page.revision !== recentRevision)) {
         page = await fetchRecentPage(0, false);
         if (!page) return;
         reset = true;
       }
-      recentGroupingVersion = page.groupingVersion;
+      recentRevision = page.revision;
       if (reset) {
         recentItems.length = 0;
         renderedRecentCount = 0;
@@ -270,15 +281,7 @@
   }
 
   function versionKey(v) {
-    return [v.total, v.games, v.maxMtime, v.grouping, v.pairRevision].join(':');
-  }
-
-  async function fetchCapturesVersion(force) {
-    try {
-      const res = await fetch(withRefreshParam('/api/captures/version?view=gallery', force));
-      if (!res.ok) return '';
-      return versionKey(await res.json());
-    } catch { return ''; }
+    return v.revision || [v.total, v.games, v.maxMtime, v.grouping, v.pairRevision].join(':');
   }
 
   function updateCounts() {
@@ -332,7 +335,10 @@
     refreshInFlight = (async function () {
       updateRefreshButton();
       await Promise.all([loadCaptures(force), loadRecent(true, force)]);
-      capturesVersion = await fetchCapturesVersion(force);
+      if (galleryRevision && recentRevision && galleryRevision !== recentRevision) {
+        await Promise.all([loadCaptures(false), loadRecent(true, false)]);
+      }
+      capturesVersion = galleryRevision === recentRevision ? galleryRevision : '';
       syncActivePanelsAfterReload();
     })().finally(function () {
       refreshInFlight = null;
@@ -479,7 +485,7 @@
         if (isStarred(f)) items.push(Object.assign({}, f, { game: g }));
       });
     });
-    items.sort(function (a, b) { return b.mtime - a.mtime; });
+    items.sort(compareCaptureDates);
     var sg = $('starredGrid');
     if (items.length === 0) {
       sg.innerHTML = renderEmptyState('NO STARRED CAPTURES', 'Star captures from the grid or viewer to build a quick highlight shelf.');
@@ -507,7 +513,7 @@
     var fileUrl    = '/files/'   + encodeURIComponent(item.path);
     var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=2';
     var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=2';
-    var date       = formatDate(item.mtime);
+    var date       = formatDate(item.capturedAt ?? item.mtime);
     var starred    = isStarred(item);
     var gameLabel   = ((gameMeta[item.game] && gameMeta[item.game].displayName) || parsePlatform(item.game).displayName).toUpperCase();
     var safeName    = escapeHtml(item.name);
@@ -634,15 +640,26 @@
     } catch {}
   }
 
-  function formatDate(mtime) {
-    var d = new Date(mtime);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  function compareCaptureDates(a, b) {
+    return (b.capturedAt ?? b.mtime) - (a.capturedAt ?? a.mtime) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   }
 
-  function formatLightboxDate(mtime) {
-    var d = new Date(mtime);
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleDateString('en-US', { month: 'short' }) + ' ' + d.getDate() + ' ' + d.getFullYear();
+  function formatDate(instant, year) {
+    return new Date(instant).toLocaleDateString('en-US', {
+      month: 'short', day: 'numeric', ...(year && { year: 'numeric' }),
+      ...(captureTimezone && { timeZone: captureTimezone }),
+    });
+  }
+
+  function dateLine(instant, zone) {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, year: 'numeric', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+    }).format(instant);
+  }
+
+  function dateSourceLabel(value) {
+    return { manual: 'Manual correction', filename: 'Filename', embedded: 'Embedded capture metadata', mtime: 'File modification time' }[value];
   }
 
   // ── Games library grid ────────────────────────────────────────────────
@@ -672,13 +689,14 @@
       gamesGridEl.innerHTML = renderEmptyState('NO GAMES FOUND', 'Try a different search or platform filter.');
       return;
     }
+    games = [...games].sort((a, b) => compareCaptureDates(allCaptures[a][0], allCaptures[b][0]));
     gamesGridEl.innerHTML = games.map(function (game) {
       var displayName = (gameMeta[game] && gameMeta[game].displayName) || game;
       var items   = allCaptures[game] || [];
       var count   = items.length;
       var hasClip = items.some(function (i) { return i.type === 'video'; });
-      var latest  = items.reduce(function (a, b) { return b.mtime > a.mtime ? b : a; }, items[0] || { mtime: 0 });
-      var date    = latest.mtime ? formatDate(latest.mtime) : '';
+      const latest = items[0];
+      var date    = latest ? formatDate(latest.capturedAt ?? latest.mtime) : '';
 
       // Use actual thumbnail if available
       var artItem = items.find(function (i) { return i.type === 'image'; }) || items[0];
@@ -772,12 +790,12 @@
 
     var parsedGame = gameMeta[item.game] || parsePlatform(item.game);
     var displayGame = parsedGame.displayName || item.game;
-    var platform = parsedGame.platform || '';
+    var platform = parsedGame.platform || item.platform || '';
     $('lbGame').textContent = displayGame.toUpperCase();
     $('lbPlatform').textContent = platform.toUpperCase();
     $('lbPlatform').hidden = !platform;
     $('lbPlatformSep').hidden = !platform;
-    $('lbDate').textContent = formatLightboxDate(item.mtime);
+    $('lbDate').textContent = formatDate(item.capturedAt ?? item.mtime, true);
 
     var starred = isStarred(item);
     $('lbStar').textContent = starred ? '★ STARRED' : '☆ STAR';
@@ -857,6 +875,104 @@
     $('lbMetaSep2').hidden = false;
   }
 
+  function describeDate(details) {
+    const zone = details.editingZone;
+    $('dateDetected').textContent = dateLine(details.detectedAt, zone);
+    $('dateModified').textContent = dateLine(details.mtime, zone);
+    const evidence = details.dateEvidence;
+    const source = [dateSourceLabel(details.detectedSource),
+      details.detectedSource === 'filename' ? evidence.filenameFormat : evidence.embeddedTag, details.detectedZone]
+      .filter(Boolean).join(' · ');
+    const status = { 'timezone-required': 'Filename needs a capture timezone',
+      ambiguous: 'Filename falls in a repeated local hour', nonexistent: 'Filename falls in a skipped local hour',
+      'ambiguous-date-order': 'Filename has an ambiguous date order',
+      invalid: 'Filename date is invalid', future: 'Filename date is in the future' }[evidence.filenameStatus];
+    $('dateEvidence').textContent = (details.dateSource === 'manual' ? 'Manual correction. Detected from ' : '') +
+      source + (details.detectedSource !== 'filename' && status ? '. ' + status + '.' : '');
+    // Prefill with an explicit instant. An entered wall time uses the
+    // library timezone shown below and is validated on the server.
+    $('dateInput').value = new Date(details.capturedAt).toISOString();
+    $('dateHint').textContent = 'Use YYYY-MM-DD HH:mm:ss in ' + zone + ', or add Z or a UTC offset.';
+    $('dateReset').disabled = details.dateSource !== 'manual';
+    $('dateSave').disabled = false;
+    $('dateInput').disabled = false;
+  }
+
+  async function openDateEditor() {
+    const item = currentVariant;
+    if (!item) return;
+    const context = { path: item.path };
+    dateEditor = context;
+    $('dateOriginal').textContent = item.name;
+    $('dateMsg').textContent = 'Loading capture date…';
+    $('dateHint').textContent = '';
+    $('dateInput').value = '';
+    ['dateDetected', 'dateModified', 'dateEvidence'].forEach(id => { $(id).textContent = '—'; });
+    ['dateReset', 'dateSave', 'dateInput'].forEach(id => { $(id).disabled = true; });
+    openDialog(dateModal, $('dateClose'));
+    try {
+      const response = await fetch('/api/capture-date?path=' + encodeURIComponent(item.path));
+      if (!response.ok) throw new Error('Capture date unavailable.');
+      const details = await response.json();
+      if (dateEditor !== context) return;
+      context.details = details;
+      describeDate(details);
+      $('dateMsg').textContent = '';
+      $('dateInput').focus();
+    } catch {
+      if (dateEditor === context) $('dateMsg').textContent = 'Capture date unavailable.';
+    }
+  }
+
+  function closeDateEditor() {
+    dateEditor = null;
+    closeDialog(dateModal);
+  }
+
+  async function saveDate(value) {
+    const context = dateEditor;
+    if (!context?.details || context.saving) return;
+    context.saving = true;
+    $('dateSave').disabled = $('dateReset').disabled = true;
+    try {
+      const response = await fetch('/api/capture-date', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filePath: context.path, sourceId: context.details.sourceId, value }),
+      });
+      const details = await response.json();
+      if (!response.ok) throw new Error(details.error || 'Could not save capture date.');
+      if (dateEditor === context) {
+        context.details = details;
+        describeDate(details);
+        $('dateMsg').textContent = value === null ? 'Detected capture date restored.' : 'Capture date saved.';
+      }
+      if (refreshInFlight) await refreshInFlight;
+      await refreshLibrary(false);
+      if (currentItem && currentVariant?.path === context.path) {
+        const item = allCaptures[currentItem.game]?.find(candidate => candidate.path === currentItem.path);
+        if (item) {
+          lightboxQueue[lightboxIndex] = { ...item, game: currentItem.game };
+          currentItem = lightboxQueue[lightboxIndex];
+          $('lbDate').textContent = formatDate(item.capturedAt ?? item.mtime, true);
+        }
+      }
+    } catch (err) {
+      if (dateEditor === context) $('dateMsg').textContent = err.message;
+    } finally {
+      context.saving = false;
+      if (dateEditor === context) {
+        $('dateSave').disabled = false;
+        $('dateReset').disabled = context.details.dateSource !== 'manual';
+      }
+    }
+  }
+
+  $('lbDate').addEventListener('click', openDateEditor);
+  $('dateClose').addEventListener('click', closeDateEditor);
+  dateModal.addEventListener('click', event => { if (event.target === dateModal) closeDateEditor(); });
+  $('dateForm').addEventListener('submit', event => { event.preventDefault(); saveDate($('dateInput').value); });
+  $('dateReset').addEventListener('click', () => saveDate(null));
+
   $('lbClose').addEventListener('click', closeLightbox);
   $('lbPrev').addEventListener('click', function (e) { e.stopPropagation(); navigateLightbox(-1); });
   $('lbNext').addEventListener('click', function (e) { e.stopPropagation(); navigateLightbox(+1); });
@@ -870,15 +986,25 @@
   });
 
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab' && dateModal.classList.contains('open')) {
+      const focusable = [...dateModal.querySelectorAll('input:not(:disabled), button:not(:disabled)')];
+      const edge = e.shiftKey ? focusable[0] : focusable.at(-1);
+      if (document.activeElement === edge) {
+        e.preventDefault();
+        (e.shiftKey ? focusable.at(-1) : focusable[0]).focus();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
-      if (shareModal.classList.contains('open'))         closeDialog(shareModal);
+      if (dateModal.classList.contains('open'))          closeDateEditor();
+      else if (shareModal.classList.contains('open'))    closeDialog(shareModal);
       else if (settingsModal.classList.contains('open')) closeDialog(settingsModal);
       else if (lightbox.classList.contains('open'))      closeLightbox();
       else if (currentDrillGame)                         showLibrary();
       return;
     }
     // ←/→ always navigate items; j/l seek video ±5s; space/k play-pause; m mute; f fullscreen
-    if (!lightbox.classList.contains('open') || shareModal.classList.contains('open')) return;
+    if (!lightbox.classList.contains('open') || shareModal.classList.contains('open') || dateModal.classList.contains('open')) return;
     var activeTag = document.activeElement && document.activeElement.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
     var vid = lbContent.querySelector('.vplayer-video');
@@ -1079,6 +1205,26 @@
       this.checked = !enabled;
       message.textContent = 'Could not update capture grouping.';
     } finally { this.disabled = false; }
+  });
+
+  $('saveCaptureTimezone').addEventListener('click', async function () {
+    const input = $('captureTimezone');
+    const msg = $('captureTimezoneMsg');
+    this.disabled = true;
+    msg.textContent = '';
+    try {
+      const response = await fetch('/api/config/capture-timezone', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zone: input.value }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save capture timezone.');
+      captureTimezone = result.captureTimezone;
+      input.value = captureTimezone;
+      if (refreshInFlight) await refreshInFlight;
+      await refreshLibrary(false);
+      msg.textContent = 'Capture timezone saved.';
+    } catch (err) { msg.textContent = err.message; }
+    finally { this.disabled = false; }
   });
 
   $('saveFolderBtn').addEventListener('click', async function () {

@@ -6,6 +6,7 @@ const { BackgroundJobs } = require('./lib/background-jobs');
 const { MediaCache } = require('./lib/media-cache');
 const { libraryIdentity, describeSource, withPinnedSource, cacheEntry } = require('./lib/cache-identity');
 const { execFile } = require('child_process');
+const { probeMedia } = require('./lib/media-probe');
 const term = require('./term');
 const { renderJpegXr, probeJpegXr } = require('./lib/jpeg-xr');
 const {
@@ -495,23 +496,12 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, skip
   await Promise.all(pending);
 }
 
-function getImageMeta(src) {
-  return new Promise((resolve) => {
-    execFile('ffprobe', [
-      '-v', 'error',
-      '-select_streams', 'v:0',
-      '-show_entries', 'stream=width,height',
-      '-of', 'json',
-      src,
-    ], { timeout: 10000 }, (err, stdout) => {
-      if (err) return resolve(null);
-      try {
-        const data = JSON.parse(stdout);
-        const s = data && Array.isArray(data.streams) ? data.streams[0] : null;
-        resolve(s && s.width && s.height ? { width: s.width, height: s.height } : null);
-      } catch { resolve(null); }
-    });
-  });
+async function getImageMeta(src) {
+  try {
+    const data = await probeMedia(src, ['-select_streams', 'v:0', '-show_entries', 'stream=width,height']);
+    const stream = data?.streams?.[0];
+    return stream?.width && stream.height ? { width: stream.width, height: stream.height } : null;
+  } catch { return null; }
 }
 
 module.exports = {

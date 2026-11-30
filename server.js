@@ -6,7 +6,9 @@ const helmet = require('helmet');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { probeMedia } = require('./lib/media-probe');
+const { CaptureDateState, identity: dateIdentity } = require('./lib/capture-date-state');
+const { normalizeZone, parseTimestamp, compareCaptures } = require('./lib/capture-dates');
 const term = require('./term');
 const {
   DATA_DIR,
@@ -18,7 +20,7 @@ const {
 } = require('./lib/runtime');
 const { CaptureGroups } = require('./lib/capture-groups');
 const { readJson } = require('./lib/cache-files');
-const { libraryIdentity, requireSeparateStorage, sourceSignature, withPinnedSource, FORMATS } = require('./lib/cache-identity');
+const { libraryIdentity, requireSeparateStorage, sourceSignature, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
 const { pregenerate, getImageMeta, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration } = require('./thumbs');
 const {
@@ -743,6 +745,8 @@ function directoryStamp(dir) {
 
 const captureGroups = new CaptureGroups(getCache().lock.path);
 const groupFavoritesPath = path.join(getCache().lock.path, 'group-favorites.json');
+const captureDates = new CaptureDateState(getCache().lock.path);
+const datedViews = new Map();
 let galleryCache;
 function galleryProjection(snapshot, root, grouping) {
   let library;
@@ -754,6 +758,57 @@ function galleryProjection(snapshot, root, grouping) {
   const value = captureGroups.project(snapshot, library, grouping);
   galleryCache = { snapshot, namespace: library.namespace, revision, grouping, value };
   return value;
+}
+
+function captureView(snapshot, cfg, gallery) {
+  const zone = normalizeZone(cfg.captureTimezone ?? '') || '';
+  const grouping = gallery && cfg.groupCaptures !== false;
+  let namespace = '';
+  try { namespace = libraryIdentity(cfg.capturesPath).namespace; } catch {}
+  const pairRevision = grouping ? captureGroups.revision : 0;
+  const key = JSON.stringify([namespace, zone, grouping, pairRevision, captureDates.revision]);
+  const cached = datedViews.get(Boolean(gallery));
+  if (cached?.snapshot === snapshot && cached.key === key) return cached;
+  const physicalOrGrouped = grouping ? galleryProjection(snapshot, cfg.capturesPath, true).games : snapshot;
+  const games = captureDates.project(physicalOrGrouped, namespace, zone);
+  const items = Object.entries(games).flatMap(([game, files]) => files.map(item => ({ ...item, game }))).sort(compareCaptures);
+  const revision = digest([namespace, zone, grouping, items.map(item => [item.path, item.mtime, item.capturedAt,
+    item.dateSource, item.dateZone, item.detectedAt, item.detectedSource, item.groupId,
+    item.variants && Object.values(item.variants).map(variant => [variant.path, variant.mtime, variant.capturedAt,
+      variant.dateSource, variant.dateZone, variant.detectedAt, variant.detectedSource])])]);
+  const view = { snapshot, key, games, items, revision, grouping };
+  datedViews.set(Boolean(gallery), view);
+  return view;
+}
+
+function queueCaptureDates() {
+  const cfg = loadConfig();
+  if (!cfg?.capturesPath) return;
+  const root = cfg.capturesPath;
+  const zone = normalizeZone(cfg.captureTimezone ?? '') || '';
+  const current = () => {
+    const config = loadConfig();
+    return config?.capturesPath === root && (normalizeZone(config.captureTimezone ?? '') || '') === zone;
+  };
+  getCapturesSnapshot().then(snapshot => {
+    if (current() && Object.keys(snapshot).length) return captureDates.enrich(snapshot, libraryIdentity(root), zone, current);
+  }).catch(() => { /* Filename and filesystem dating remain available. */ });
+}
+
+function dateSourceFor(relative) {
+  if (typeof relative !== 'string' || relative.length > MAX_REL_PATH_LENGTH) return null;
+  const cfg = loadConfig();
+  const library = libraryIdentity(cfg.capturesPath);
+  const source = describeSource(library, relative);
+  if (!source) return null;
+  const file = { path: source.relative, signature: source.signature, mtime: Number(BigInt(source.signature[3])) / 1e6 };
+  const zone = normalizeZone(cfg.captureTimezone ?? '') || '';
+  return { library, file, zone, sourceId: dateIdentity(library.namespace, file) };
+}
+
+function dateDetails({ library, file, zone, sourceId }) {
+  const { signature, ...date } = captureDates.describe(library.namespace, file, zone);
+  return { ...date, sourceId, editingZone: zone || 'UTC' };
 }
 
 function currentCompanion(cfg, relative) {
@@ -944,6 +999,7 @@ async function renderSharedJpegXrs() {
 
 function queueMaintenance() {
   if (!isConfigured()) return;
+  queueCaptureDates();
   if (PREGENERATE_THUMBS) queueLibrary({ limit: PREGENERATE_THUMBS_LIMIT, maintenance: true });
   else {
     const root = loadConfig().capturesPath;
@@ -1119,7 +1175,8 @@ app.get('/api/captures', requireAuth, (req, res, next) => {
   try {
     const physical = await getCapturesSnapshot(shouldForceRefresh(req));
     const cfg = loadConfig();
-    res.json(req.query.view === 'gallery' ? galleryProjection(physical, cfg.capturesPath, cfg.groupCaptures !== false).games : physical);
+    const view = captureView(physical, cfg, req.query.view === 'gallery');
+    res.set('X-Capture-Revision', view.revision).json(view.games);
   } catch { res.status(500).json({ error: 'scan failed' }); }
 });
 
@@ -1130,71 +1187,32 @@ app.get('/api/captures/recent', requireAuth, (req, res, next) => {
   let snapshot;
   try { snapshot = await getCapturesSnapshot(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
-  const physicalTotal = Object.values(snapshot).reduce((count, files) => count + files.length, 0);
-  if (req.query.view === 'gallery') {
-    const cfg = loadConfig();
-    snapshot = galleryProjection(snapshot, cfg.capturesPath, cfg.groupCaptures !== false).games;
-  }
+  const gallery = req.query.view === 'gallery';
+  const view = captureView(snapshot, loadConfig(), gallery);
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
-  const limit  = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 120));
-
-  const gameEntries = Object.entries(snapshot);
-  let totalCount = 0;
-  // cursors[i] = index of next item in gameEntries[i][1]
-  const cursors = new Array(gameEntries.length).fill(0);
-  for (const [, files] of gameEntries) totalCount += files.length;
-
-  const result = [];
-  const targetCount = Math.min(totalCount, offset + limit);
-
-  for (let n = 0; n < targetCount; n++) {
-    let bestGameIdx = -1;
-    let bestMtime = -1;
-
-    for (let i = 0; i < gameEntries.length; i++) {
-      const files = gameEntries[i][1];
-      const cur = cursors[i];
-      if (cur < files.length) {
-        if (bestGameIdx === -1 || files[cur].mtime > bestMtime) {
-          bestMtime = files[cur].mtime;
-          bestGameIdx = i;
-        }
-      }
-    }
-
-    if (bestGameIdx === -1) break;
-
-    if (n >= offset) {
-      const item = gameEntries[bestGameIdx][1][cursors[bestGameIdx]];
-      result.push(Object.assign({}, item, { game: gameEntries[bestGameIdx][0] }));
-    }
-    cursors[bestGameIdx]++;
+  const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 120));
+  if (offset > 0 && typeof req.query.revision === 'string' && req.query.revision !== view.revision) {
+    return res.status(409).json({ error: 'Capture ordering changed', revision: view.revision });
   }
-
-  res.json({ total: totalCount, items: result, ...(req.query.view === 'gallery' && { physicalTotal, groupingVersion: (loadConfig()?.groupCaptures !== false) + ':' + captureGroups.revision }) });
+  const physicalTotal = Object.values(snapshot).reduce((count, files) => count + files.length, 0);
+  res.json({ total: view.items.length, items: view.items.slice(offset, offset + limit), revision: view.revision,
+    ...(gallery && { physicalTotal, groupingVersion: view.revision }) });
 });
 
 app.get('/api/captures/version', requireAuth, async (req, res) => {
   let snapshot;
   try { snapshot = await getCapturesSnapshot(shouldForceRefresh(req)); }
   catch { return res.status(500).json({ error: 'scan failed' }); }
-  let total = 0;
+  const gallery = req.query.view === 'gallery';
+  const view = captureView(snapshot, loadConfig(), gallery);
+  let physicalTotal = 0;
   let maxMtime = 0;
   for (const files of Object.values(snapshot)) {
-    total += files.length;
-    if (files.length > 0 && files[0].mtime > maxMtime) maxMtime = files[0].mtime;
+    physicalTotal += files.length;
+    if (files.length && files[0].mtime > maxMtime) maxMtime = files[0].mtime;
   }
-  const version = { total, games: Object.keys(snapshot).length, maxMtime };
-  if (req.query.view === 'gallery') {
-    const cfg = loadConfig();
-    const grouping = cfg.groupCaptures !== false;
-    const { games } = galleryProjection(snapshot, cfg.capturesPath, grouping);
-    version.physicalTotal = total;
-    version.total = Object.values(games).reduce((count, files) => count + files.length, 0);
-    version.grouping = grouping;
-    version.pairRevision = captureGroups.revision;
-  }
-  res.json(version);
+  res.json({ total: view.items.length, games: Object.keys(view.games).length, maxMtime, revision: view.revision,
+    ...(gallery && { physicalTotal, grouping: view.grouping, pairRevision: captureGroups.revision }) });
 });
 
 app.get('/api/config', requireAuth, (req, res) => {
@@ -1207,12 +1225,53 @@ app.get('/api/config', requireAuth, (req, res) => {
     siteUrl: cfg.siteUrl || '',
     renderMode: normalizeRenderMode(cfg.renderMode),
     groupCaptures: cfg.groupCaptures !== false,
+    captureTimezone: normalizeZone(cfg.captureTimezone ?? '') || '',
     hardwareDevice: normalizeHardwareDevice(cfg.hardwareDevice),
     trustProxy: trustProxySaved,
     cookieSecure: cookieSecureSaved,
     trustProxyManagedByEnv: envIsSet('TRUST_PROXY'),
     cookieSecureManagedByEnv: envIsSet('SESSION_COOKIE_SECURE'),
   });
+});
+
+app.post('/api/config/capture-timezone', requireAuth, mutationLimiter, requireCsrf, (req, res) => {
+  const captureTimezone = normalizeZone(req.body?.zone);
+  if (captureTimezone === undefined) return res.status(400).json({ error: 'Enter an IANA timezone such as Europe/Paris, or leave it blank.' });
+  const cfg = loadConfig();
+  saveConfig({ ...cfg, captureTimezone });
+  res.json({ captureTimezone });
+  queueCaptureDates();
+});
+
+app.get('/api/capture-date', requireAuth, fileMetaLimiter, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const source = dateSourceFor(req.query.path);
+    if (source) return res.json(dateDetails(source));
+  } catch {}
+  return res.status(404).json({ error: 'Capture unavailable' });
+});
+
+app.post('/api/capture-date', requireAuth, mutationLimiter, requireCsrf, (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { filePath, sourceId, value } = req.body || {};
+  if (typeof filePath !== 'string' || typeof sourceId !== 'string' || (value !== null && typeof value !== 'string')) {
+    return res.status(400).json({ error: 'Capture and date required' });
+  }
+  let source;
+  try { source = dateSourceFor(filePath); } catch {}
+  if (!source) return res.status(404).json({ error: 'Capture unavailable' });
+  if (source.sourceId !== sourceId) return res.status(409).json({ error: 'The original changed. Reopen the date editor.' });
+  const choice = value === null ? null : parseTimestamp(value, source.zone || 'UTC');
+  if (choice && choice.status !== 'valid') {
+    const error = choice.status === 'ambiguous' ? 'This local time occurs twice. Add an explicit UTC offset.' :
+      choice.status === 'nonexistent' ? 'This local time falls inside a clock change. Choose a valid time or add an explicit offset.' :
+      'Enter a valid capture date with a year of 1970 or later and no more than 48 hours in the future.';
+    return res.status(400).json({ error });
+  }
+  try { captureDates.update(source.library.namespace, source.file, choice); }
+  catch { return res.status(503).json({ error: 'Capture date state is unavailable' }); }
+  return res.json(dateDetails(source));
 });
 
 app.post('/api/config/grouping', requireAuth, mutationLimiter, requireCsrf, (req, res) => {
@@ -1378,12 +1437,14 @@ app.get('/api/file-meta', requireAuth, fileMetaLimiter, async (req, res) => {
   if (!fullPath) return res.status(404).json({ error: 'not found' });
 
   try {
-    const stat = fs.statSync(fullPath);
-    const cacheKey = `${fullPath}:${stat.mtimeMs}:${stat.size}`;
+    const library = libraryIdentity(loadConfig().capturesPath);
+    const source = describeSource(library, relPath);
+    if (!source || path.join(library.real, source.relative) !== fullPath) return res.status(404).json({ error: 'not found' });
+    const cacheKey = digest([source.namespace, source.relative, source.signature]);
     const cached = fileMetaCache.get(cacheKey);
     if (cached) return res.json(cached);
 
-    const bytes = stat.size;
+    const bytes = Number(source.signature[2]);
     const size = bytes < 1024 * 1024
       ? (bytes / 1024).toFixed(1) + ' KB'
       : (bytes / (1024 * 1024)).toFixed(1) + ' MB';
@@ -1392,7 +1453,7 @@ app.get('/api/file-meta', requireAuth, fileMetaLimiter, async (req, res) => {
 
     if (VIDEO_EXT.has(ext)) {
       try {
-        const dur = await getVideoDuration(fullPath);
+        const dur = await withPinnedSource(library, source, getVideoDuration);
         if (dur != null) {
           const m = Math.floor(dur / 60);
           const s = Math.floor(dur % 60);
@@ -1401,7 +1462,7 @@ app.get('/api/file-meta', requireAuth, fileMetaLimiter, async (req, res) => {
       } catch {}
     } else {
       try {
-        const info = await getImageMeta(fullPath);
+        const info = await withPinnedSource(library, source, getImageMeta);
         if (info) meta.dimensions = info.width + 'x' + info.height;
       } catch {}
     }
@@ -1414,25 +1475,10 @@ app.get('/api/file-meta', requireAuth, fileMetaLimiter, async (req, res) => {
   }
 });
 
-function getVideoDuration(filePath) {
-  return new Promise((resolve, reject) => {
-    execFile('ffprobe', [
-      '-v', 'quiet', '-print_format', 'json',
-      '-show_format', '-show_streams', filePath,
-    ], { timeout: 10000 }, (err, stdout) => {
-      if (err) return reject(err);
-      try {
-        const data = JSON.parse(stdout);
-        const fmtDur = data.format && data.format.duration;
-        const videoStream = Array.isArray(data.streams)
-          ? data.streams.find(s => s && s.codec_type === 'video')
-          : null;
-        const streamDur = videoStream && videoStream.duration;
-        const dur = parseFloat(fmtDur || streamDur);
-        resolve(Number.isFinite(dur) ? dur : null);
-      } catch { reject(new Error('parse error')); }
-    });
-  });
+async function getVideoDuration(filePath) {
+  const data = await probeMedia(filePath, ['-select_streams', 'v:0', '-show_entries', 'format=duration:stream=duration']);
+  const duration = parseFloat(data?.format?.duration || data?.streams?.[0]?.duration);
+  return Number.isFinite(duration) ? duration : null;
 }
 
 app.get('/files/*', requireAuth, fileLimiter, (req, res) => {

@@ -193,6 +193,35 @@ inherits the star on either original until explicitly overridden. Switching
 grouping off reveals the individual stars from `favorites.json`. Overrides are
 scoped to the library namespace and the exact two variant paths.
 
+## Implemented Phase 5 capture dates
+
+`lib/capture-dates.js` projects a logical `capturedAt` with date source,
+confidence, detected fallback, and capture-platform evidence. Physical `mtime`
+and the signed original identity continue to drive cache validation. Exact
+filename rules cover Steam, Xbox-style exports, Nintendo Switch Album and `_c`
+exports, and observed PC clocks. A matching capture in an Xbox Series-labelled
+directory uses the UTC convention observed in the backup. Other clock readings
+without an explicit offset require the configured IANA library timezone. The
+parser rejects nonexistent and repeated local times, impossible and implausible
+dates, and ambiguous numeric date order without exporter context.
+
+`lib/media-probe.js` uses a shared, bounded FFprobe queue. Date enrichment reads
+only EXIF `DateTimeOriginal` and its associated offset when available from
+JPEG/PNG, or the explicit QuickTime content creation date with offset from
+MOV/MP4. It ignores generic container `creation_time` and falls through on
+conflicting or unavailable evidence. Probe results are cached by original
+identity, and negative results expire. [CIPA EXIF specification](https://www.cipa.jp/std/documents/e/DC-X008-Translation-2019-E.pdf) · [Apple QuickTime content creation metadata](https://developer.apple.com/documentation/avfoundation/avmetadataidentifier/quicktimemetadatacreationdate)
+
+`lib/capture-date-state.js` writes corrections atomically to `capture-dates.json`
+under the existing state lock. Library namespace, exact relative path and the
+physical signature fence a correction to one original. A replacement, rename
+or relocation requires confirmation with a new correction. Verified PNG/JXR
+groups use their strongest date evidence and prefer PNG on ties. The full
+physical view remains available with date fields added. Both gallery projections
+sort descending by `capturedAt` and then by exact path. The Recent API returns
+an ordering revision and rejects continuation against a stale revision. Phase 6
+extends the library revision to filesystem changes beyond the date projection.
+
 ## Expected file changes
 
 | Likely existing files | Planned responsibility |

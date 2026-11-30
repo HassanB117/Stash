@@ -1,8 +1,8 @@
 # Stash v1.6.0 — Library Reliability Update
 
-- **Release status** — Phases 0 through 3 are complete. Physical GPU encoding checks are deferred to Phase 10.
-- **Development progress** — 23 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
-- **Current phase** — Phase 4 is implemented and locally verified. Its native Linux CI is pending publication. Phase 5 awaits authorization. [Phase 3 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46318243245).
+- **Release status** — Phases 0 through 4 are complete. Physical GPU encoding checks are deferred to Phase 10.
+- **Development progress** — 30 of 53 numbered implementation work items verified. Subtasks and release gates are tracked separately.
+- **Current phase** — Phase 5 is implemented and verified locally. GitHub CI is pending the next authorized push. [Phase 4 native Linux and Docker CI passed](https://github.com/HassanB117/Stash/actions/runs/46371392741).
 
 Docker is the recommended deployment. Docker and native Linux are the supported hosting environments on x86-64 and ARM64, with GPU support dependent on the hardware, driver, and image. v1.6.0 ends native Windows and macOS hosting support. Desktop browsers on Windows and macOS and mobile browsers remain supported. Docker Desktop can run the Linux container, with support or test guarantees only where explicitly documented. Captures from Windows, Xbox, PlayStation, Nintendo Switch and other sources remain supported within the media allowlist. Capture origin, filename recognition and metadata parsing are independent of the host policy.
 
@@ -166,29 +166,35 @@ The JPEG XR HTTP suite verified byte-identical original downloads, valid and leg
   - [x] Project favorites on either variant onto one grouped item. Define explicit favorite toggling and ungrouping behavior that preserves pre-upgrade variant state. Distinguish logical capture counts from physical file counts.
   - [x] Verify v1.5.0 favorites on either or both originals, grouping off/on, and legacy share tokens that point to either file.
 
-`npm run verify` passed 43/43 on Linux amd64 with Node 22 and 24 and on emulated ARM64 with Node 24. Fixtures verified exact-case matching, extension ambiguity, dimension and content conflicts, high-bit-depth PNG rejection, standalone JPEG XR, durable evidence invalidation, a restart without the JPEG XR decoder on PATH, grouped and individual favorites, byte-identical downloads, and token-scoped previews. Headless Edge exercised the grouping toggle, variant selection, favorite restoration, and a mobile share. In a read-only sample from the backup, the verifier accepted 11 of 12 candidate pairs and preserved all 24 original SHA-256 checksums. The packaged amd64 Docker smoke passed with persisted thumbnails, previews, renditions, and an existing share. Native Linux CI for the Phase 4 revision remains pending publication.
+`npm run verify` passed 43/43 on Linux amd64 with Node 22 and 24 and on emulated ARM64 with Node 24. Fixtures verified exact-case matching, extension ambiguity, dimension and content conflicts, high-bit-depth PNG rejection, standalone JPEG XR, durable evidence invalidation, a restart without the JPEG XR decoder on PATH, grouped and individual favorites, byte-identical downloads, and token-scoped previews. Headless Edge exercised the grouping toggle, variant selection, favorite restoration, and a mobile share. In a read-only sample from the backup, the verifier accepted 11 of 12 candidate pairs and preserved all 24 original SHA-256 checksums. The packaged amd64 Docker smoke passed with persisted thumbnails, previews, renditions, and an existing share. Native Linux and Docker CI passed. [Phase 4 CI](https://github.com/HassanB117/Stash/actions/runs/46371392741)
 
 ## Phase 5 — Intelligent capture-date detection
 
-- [ ] **5.1 Separate capture date and file timestamps.**
-  - [ ] Expose `mtime`, `capturedAt`, `dateSource`, `dateConfidence`, and platform evidence. Keep actual source times in signatures and logical time in the gallery.
-- [ ] **5.2 Implement the evidence hierarchy.**
-  - [ ] Prefer manual override, validated recognized filename, trustworthy embedded creation metadata, then filesystem `mtime`. Keep candidate provenance and reject metadata that represents transfer or export time without capture evidence.
-  - [ ] Verify missing, conflicting, and unreliable metadata uses the appropriate fallback.
-- [ ] **5.3 Support recognized filename formats.**
-  - [ ] Test Steam clips such as `clip_250320_20261127_121848.mp4` and Steam screenshots such as `20261127121848_1.jpg`.
-  - [ ] Test Xbox PNG/MP4 such as `Game-2024_03_01-11_17_36.png` and matching JXR names. Test Nintendo Switch `2024070316134900_c.jpg` and verified standard suffixes.
-  - [ ] Inspect real PC captures before supporting recognizable underscore-separated, conventional and AM/PM formats. Write fixtures and rejection cases for each parser.
-- [ ] **5.4 Interpret timezones explicitly.**
-  - [ ] Verify platform/exporter timestamp semantics with evidence. Parse explicit UTC or offset separately from timezone-less wall times and add a configurable IANA capture timezone for the latter.
-  - [ ] Test UTC, offsets, differing configured and host zones, and DST gaps and overlaps. Use conservative fallback for unresolved cases and document which source timezone appeared in the UI.
-- [ ] **5.5 Reject invalid and ambiguous dates.**
-  - [ ] Validate calendar dates, clock ranges, plausible platform dates, future tolerance, placeholders, and ambiguous numeric filenames. Cover the 1601 sentinel and `19_28_60` examples, leap days, and fallback behavior.
-- [ ] **5.6 Add persistent manual overrides.**
-  - [ ] Show detected capture date, file modification date, and date source. Allow correction and reset with authenticated validation and durable local state scoped to the source library.
-  - [ ] Verify restart persistence, grouping behavior, fallback on reset, and that original bytes and timestamps remain intact.
-- [ ] **5.7 Use one deterministic sort order.**
-  - [ ] Apply logical date sorting to Recent, game galleries, Starred, game cards, lightbox dates and relevant API responses. Use a stable secondary key and verify pagination with equal timestamps and revision changes.
+- [x] **5.1 Separate capture date and file timestamps.**
+  - [x] Expose `mtime`, `capturedAt`, `dateSource`, `dateConfidence`, and platform evidence. Keep actual source times in signatures and logical time in the gallery.
+- [x] **5.2 Implement the evidence hierarchy.**
+  - [x] Prefer manual override, validated recognized filename, trustworthy embedded creation metadata, then filesystem `mtime`. Keep candidate provenance and reject metadata that represents transfer or export time without capture evidence.
+  - [x] Verify missing, conflicting, and unreliable metadata uses the appropriate fallback.
+- [x] **5.3 Support recognized filename formats.**
+  - [x] Test Steam clips such as `clip_250320_20261127_121848.mp4` and Steam screenshots such as `20261127121848_1.jpg`.
+  - [x] Test Xbox PNG/MP4 such as `Game-2024_03_01-11_17_36.png` and matching JXR names. Test Nintendo Switch `2024070316134900_c.jpg` and verified standard suffixes.
+  - [x] Inspect real PC captures before supporting recognizable underscore-separated, conventional and AM/PM formats. Write fixtures and rejection cases for each parser.
+- [x] **5.4 Interpret timezones explicitly.**
+  - [x] Verify platform/exporter timestamp semantics with evidence. Parse explicit UTC or offset separately from timezone-less wall times and add a configurable IANA capture timezone for the latter.
+  - [x] Test UTC, offsets, differing configured and host zones, and DST gaps and overlaps. Use conservative fallback for unresolved cases and document which source timezone appeared in the UI.
+- [x] **5.5 Reject invalid and ambiguous dates.**
+  - [x] Validate calendar dates, clock ranges, plausible platform dates, future tolerance, placeholders, and ambiguous numeric filenames. Cover the 1601 sentinel and `19_28_60` examples, leap days, and fallback behavior.
+- [x] **5.6 Add persistent manual overrides.**
+  - [x] Show detected capture date, file modification date, and date source. Allow correction and reset with authenticated validation and durable local state scoped to the source library.
+  - [x] Verify restart persistence, grouping behavior, fallback on reset, and that original bytes and timestamps remain intact.
+- [x] **5.7 Use one deterministic sort order.**
+  - [x] Apply logical date sorting to Recent, game galleries, Starred, game cards, lightbox dates and relevant API responses. Use a stable secondary key and verify pagination with equal timestamps and revision changes.
+
+The focused Phase 5 suite passed 6/6 on Linux amd64 with Node 24. It verifies clock and format parsing, DST gaps and overlaps, EXIF offsets, explicit QuickTime content dates, generic container dates, scoped overrides, restart and reset, physical time preservation, and revision-aware pagination.
+
+`npm run verify` passed 49/49 on Linux amd64 with Node 22 and 24 and on emulated ARM64 with Node 24. `sh scripts/docker-smoke.sh stash:phase5-check` passed, including original-file checksums, media persistence, and an existing share. A headless Edge browser fixture verified the timezone setting, date provenance and correction, Recent, Starred and Games ordering, and lightbox updates. A 390 × 844 mobile viewport verified that the editor fits and reset restores the detected date and ordering.
+
+A read-only inspection of the capture backup established the observed PC month-first and local-clock conventions and UTC for matching Xbox Series-labelled exports. Steam screenshot names also tracked the sampled local clock. Steam clip filenames use the configured capture timezone at medium confidence because the inspected exports could have been transferred and did not corroborate when recording began. Nintendo Switch coverage uses the documented Album format and a synthetic `_c` export fixture. [Switch capture service observations](https://switchbrew.org/wiki/Capture_services#AlbumFileDateTime) · [Valve Game Recording](https://store.steampowered.com/gamerecording)
 
 ## Phase 6 — Reliable library refresh
 
