@@ -21,7 +21,7 @@ docker compose logs stash
 
 Open [http://localhost:7117](http://localhost:7117), enter the setup token printed in the logs, and set the library path to **`/captures`**. Compose mounts your host folder there read-only and keeps app state in the `stash-data` volume.
 
-Compose uses `ghcr.io/hassanb117/stash`. The registry serves the matching Linux amd64 or arm64 image. Until the first image is published, [build from the checkout](#development). For a private package, sign in with `docker login ghcr.io` using credentials with package read access.
+Compose uses `ghcr.io/hassanb117/stash`. The registry serves the matching Linux amd64 or arm64 image. For a private package, sign in with `docker login ghcr.io` using credentials with package read access.
 
 ### Update an existing Docker install
 
