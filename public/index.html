@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stash</title>
-<link rel="stylesheet" href="/style.css?v=background-tasks">
-<link rel="stylesheet" href="/library-tokens.css">
-<link rel="stylesheet" href="/library.css?v=2">
-<script data-library src="/library-shell.js?v=2"></script>
-<link rel="stylesheet" href="/collections.css">
-<link rel="stylesheet" href="/system.css">
+<link rel="stylesheet" href="/css/tokens.css?v=2.1">
+<link rel="stylesheet" href="/css/base.css?v=2.1">
+<link rel="stylesheet" href="/css/components.css?v=2.1">
+<link rel="stylesheet" href="/css/shell.css?v=2.1">
+<link rel="stylesheet" href="/css/views.css?v=2.1">
+<script data-library src="/library-shell.js?v=2.1"></script>
 </head>
 <body class="library-app">
   <a class="skip-library" href="#workspace">Skip to library</a>
@@ -18,14 +18,17 @@
     <aside id="libraryNav" class="library-sidebar" aria-label="Stash navigation">
       <div class="sidebar-scroll">
         <div class="sidebar-top">
-          <div class="brand"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span><span class="brand-name">Stash</span></div>
-          <button type="button" id="sidebarToggle" class="chrome-control" aria-label="Collapse sidebar" title="Collapse sidebar" aria-controls="libraryNav" aria-expanded="true"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#PanelLeftClose"></use></svg></button>
+          <a href="/recent" class="brand" aria-label="Stash home">
+            <span class="brand-mark"><img src="/favicon.svg" alt=""></span>
+            <span class="brand-name">Stash</span>
+          </a>
+          <button type="button" id="sidebarToggle" class="chrome-control" aria-label="Collapse sidebar" aria-controls="libraryNav" aria-expanded="true" data-tooltip="Collapse sidebar" data-tooltip-placement="bottom"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#PanelLeftClose"></use></svg></button>
         </div>
         <nav class="sidebar-group" aria-label="Library">
           <p class="sidebar-label">Library</p>
-          <button id="tabRecent" class="sidebar-item" type="button" aria-current="page" title="Recent" aria-label="Recent"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Clock3"></use></svg><span>Recent</span></button>
-          <button id="tabGames" class="sidebar-item" type="button" title="Games" aria-label="Games"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Gamepad2"></use></svg><span>Games</span></button>
-          <button id="tabStarred" class="sidebar-item" type="button" title="Starred" aria-label="Starred"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg><span>Starred</span></button>
+          <a id="tabRecent" class="sidebar-item" href="/recent" aria-current="page" data-nav-label="Recent" aria-label="Recent"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Clock3"></use></svg><span>Recent</span></a>
+          <a id="tabGames" class="sidebar-item" href="/games" data-nav-label="Games" aria-label="Games"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Gamepad2"></use></svg><span>Games</span></a>
+          <a id="tabStarred" class="sidebar-item" href="/starred" data-nav-label="Starred" aria-label="Starred"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg><span>Starred</span></a>
         </nav>
         <nav class="sidebar-group sidebar-games" id="recentGames" aria-label="Recently captured games" hidden>
           <p class="sidebar-label">Recently captured</p>
@@ -33,9 +36,9 @@
         </nav>
       </div>
       <div class="sidebar-bottom sidebar-group">
-        <button id="tasksLink" class="sidebar-item" type="button" title="Background tasks" aria-label="Background tasks"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Activity"></use></svg><span>Background tasks</span></button>
-        <button id="settingsBtn" class="sidebar-item" type="button" title="Settings" aria-label="Settings"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Settings2"></use></svg><span>Settings</span></button>
-        <button id="logoutBtn" class="sidebar-item" type="button" title="Log out" aria-label="Log out"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#LogOut"></use></svg><span>Log out</span></button>
+        <a id="tasksLink" class="sidebar-item" href="/tasks" data-nav-label="Background tasks" aria-label="Background tasks"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Activity"></use></svg><span>Background tasks</span></a>
+        <a id="settingsBtn" class="sidebar-item" href="/settings/appearance" data-nav-label="Settings" aria-label="Settings"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Settings2"></use></svg><span>Settings</span></a>
+        <button id="logoutBtn" class="sidebar-item" type="button" data-nav-label="Log out" aria-label="Log out"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#LogOut"></use></svg><span>Log out</span></button>
       </div>
     </aside>
   </div>
@@ -44,327 +47,848 @@
     <header class="library-bar">
       <div class="bar-location">
         <button type="button" id="menuButton" class="chrome-control" aria-label="Open navigation" title="Open navigation" aria-haspopup="dialog" aria-controls="navDrawer" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Menu"></use></svg></button>
-        <span class="brand-mark mobile-mark" role="img" aria-label="Stash"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span>
-        <span class="breadcrumb">Library <svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronRight"></use></svg> <strong id="activeSection">Recent</strong></span>
+        <a href="/recent" class="brand-mark mobile-mark" aria-label="Stash home"><img src="/favicon.svg" alt=""></a>
+        <nav class="breadcrumb" id="breadcrumbNav" aria-label="Breadcrumb">
+          <a class="breadcrumb-link" href="/recent">Library</a>
+          <svg class="ui-icon breadcrumb-sep" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronRight"></use></svg>
+          <strong class="breadcrumb-current" id="activeSection">Recent</strong>
+        </nav>
       </div>
       <div class="bar-actions">
-        <label class="capture-search"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Search"></use></svg><input type="search" id="recentSearch" placeholder="Search captures" aria-label="Search loaded captures" autocomplete="off"><kbd aria-hidden="true">Ctrl K</kbd></label>
-        <button type="button" id="themeButton" class="chrome-control" aria-label="Switch to light theme" title="Switch to light theme"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Sun"></use></svg></button>
-        <button type="button" id="refreshBtn" class="chrome-control" aria-label="Refresh captures" title="Refresh captures"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg></button>
+        <div class="bui-input-shell bui-input-shell-sm bar-search" id="recentSearchWrap">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Search"></use></svg>
+          <input class="bui-input" type="search" id="recentSearch" placeholder="Search captures" aria-label="Search loaded captures" autocomplete="off">
+          <button type="button" class="bui-input-clear" aria-label="Clear search"><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#X"></use></svg></button>
+          <kbd class="bui-kbd" aria-hidden="true">Ctrl K</kbd>
+        </div>
+        <button type="button" id="themeButton" class="chrome-control" aria-label="Switch to light theme" data-tooltip="Switch to light theme" data-tooltip-placement="bottom"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Sun"></use></svg></button>
+        <button type="button" id="refreshBtn" class="chrome-control" aria-label="Refresh captures" data-tooltip="Refresh captures" data-tooltip-placement="bottom"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg></button>
         <span class="sr-only" id="syncStatus" role="status"></span>
       </div>
     </header>
     <p id="libraryWarning" class="library-warning" role="status" hidden></p>
+
+    <!-- ── RECENT route panel (/recent) ──────────────────────────────── -->
     <div class="tab-panel active" id="panelRecent" role="region" aria-labelledby="recentHeading">
-      <div class="view-head"><h1 id="recentHeading">Recent captures</h1><span id="recentSummary" role="status"></span><select id="monthPicker" aria-label="Jump to month" hidden></select></div>
-      <div class="gallery-toolbar">
-        <div id="mediaFilter" class="segments" role="group" aria-label="Capture type">
-          <button type="button" data-type="all" aria-pressed="true">All captures</button>
-          <button type="button" data-type="image" aria-pressed="false">Screenshots</button>
-          <button type="button" data-type="video" aria-pressed="false">Videos</button>
+      <div class="view-head">
+        <h1 id="recentHeading">Recent captures</h1>
+        <span class="view-head-meta" id="recentSummary" role="status"></span>
+        <div class="bui-input-shell bui-input-shell-sm bui-select-shell month-picker-shell" id="monthPickerWrap" hidden>
+          <select class="bui-select" id="monthPicker" aria-label="Jump to month"></select>
+          <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
         </div>
-        <label class="density-control"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Grid2X2"></use></svg><select id="galleryDensity" aria-label="Gallery density"><option value="compact">Compact</option><option value="comfortable" selected>Comfortable</option><option value="large">Large</option></select></label>
+      </div>
+      <div class="gallery-toolbar">
+        <div id="mediaFilter" class="bui-segmented" role="group" aria-label="Capture type">
+          <button type="button" class="bui-segmented-item" data-type="all" data-value="all" aria-pressed="true">All captures</button>
+          <button type="button" class="bui-segmented-item" data-type="image" data-value="image" aria-pressed="false">Screenshots</button>
+          <button type="button" class="bui-segmented-item" data-type="video" data-value="video" aria-pressed="false">Videos</button>
+        </div>
+        <div class="bui-input-shell bui-input-shell-sm bui-select-shell density-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Grid2X2"></use></svg>
+          <select class="bui-select" id="galleryDensity" aria-label="Gallery density">
+            <option value="compact">Compact</option>
+            <option value="comfortable" selected>Comfortable</option>
+            <option value="large">Large</option>
+          </select>
+          <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
+        </div>
       </div>
       <div id="recentScroll" class="media-scroll">
         <div class="timeline-layout">
           <div id="grid">
             <div class="timeline-loading" role="status" aria-label="Loading captures">
-              <span class="skeleton-date"></span>
-              <div class="capture-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <span class="bui-skeleton skeleton-date"></span>
+              <div class="capture-grid" aria-hidden="true"><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i></div>
             </div>
           </div>
           <nav id="monthIndex" class="month-index" aria-label="Jump to month"></nav>
         </div>
         <div class="gallery-footer">
-          <button type="button" class="brand-button" id="recentMoreBtn" hidden>Load more</button>
+          <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="recentMoreBtn" hidden><span class="bui-btn-label">Load more</span></button>
           <span id="recentShownCount" role="status"></span>
         </div>
       </div>
     </div>
 
-  <!-- ── STARRED tab panel ─────────────────────────────────────────── -->
-  <div class="tab-panel" id="panelStarred" role="region" aria-labelledby="tabStarred" hidden>
-    <div class="view-head"><h1>Starred</h1></div><section tabindex="-1" class="media-scroll" id="starredGrid" aria-live="polite"></section>
-  </div>
-
-  <!-- ── GAMES tab panel ───────────────────────────────────────────── -->
-  <div class="tab-panel" id="panelGames" role="region" aria-labelledby="tabGames" hidden>
-
-    <!-- Game library view -->
-    <div id="gamesLibrary" class="panel-stack">
-      <div class="view-head"><h1>Games</h1><span id="gamesCountLabel" role="status"></span></div><div class="games-header">
-        <div class="games-search-wrap">
-          <span class="games-search-icon" aria-hidden="true">⌕</span>
-          <input type="text" class="games-search" id="gamesSearch" placeholder="search games..." autocomplete="off" spellcheck="false" aria-label="Search games">
-        </div>
-        <div class="platform-pills" id="platformPills" aria-label="Platform filters" hidden></div>
-
-      </div>
-      <div class="game-shelf" id="gamesGrid"></div>
+    <!-- ── STARRED route panel (/starred) ────────────────────────────── -->
+    <div class="tab-panel" id="panelStarred" role="region" aria-labelledby="starredHeading" hidden>
+      <div class="view-head"><h1 id="starredHeading">Starred</h1></div>
+      <section tabindex="-1" class="media-scroll" id="starredGrid" aria-live="polite"></section>
     </div>
 
-    <!-- Game drill-down view (hidden until a game is selected) -->
-    <div id="gameDrilldown" class="panel-stack" hidden>
-      <div class="drilldown-bar">
-        <button type="button" class="drilldown-back" id="backToGames">← All games</button>
-        <div class="drilldown-sep"></div>
-        <div class="drilldown-title" id="drilldownTitle"></div>
-        <div class="drilldown-count" id="drilldownCount" aria-live="polite"></div>
+    <!-- ── GAMES route panel (/games & /games/:gameId) ───────────────── -->
+    <div class="tab-panel" id="panelGames" role="region" aria-labelledby="gamesHeading" hidden>
+      <div id="gamesLibrary" class="panel-stack">
+        <div class="view-head"><h1 id="gamesHeading">Games</h1><span class="view-head-meta" id="gamesCountLabel" role="status"></span></div>
+        <div class="games-header">
+          <div class="bui-input-shell bui-input-shell-sm games-search-shell">
+            <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Search"></use></svg>
+            <input class="bui-input" type="search" id="gamesSearch" placeholder="Search games…" autocomplete="off" spellcheck="false" aria-label="Search games">
+            <button type="button" class="bui-input-clear" aria-label="Clear game search"><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#X"></use></svg></button>
+          </div>
+          <div class="platform-pills" id="platformPills" aria-label="Platform filters" hidden></div>
+        </div>
+        <div class="game-shelf" id="gamesGrid"></div>
       </div>
-      <div class="media-scroll" id="drilldownScroll">
-        <section tabindex="-1" id="drilldownGrid" aria-live="polite"></section>
-        <div class="gallery-footer">
-          <button type="button" class="brand-button" id="drilldownMoreBtn" hidden>Load more</button>
-          <span id="drilldownShownCount" role="status"></span>
+
+      <div id="gameDrilldown" class="panel-stack" hidden>
+        <div class="drilldown-bar" id="drilldownBar">
+          <a class="bui-btn bui-btn-secondary bui-btn-sm drilldown-back" id="backToGames" href="/games"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#ArrowLeft"></use></svg><span class="bui-btn-label">All games</span></a>
+          <div class="drilldown-sep" aria-hidden="true"></div>
+          <h1 class="drilldown-title" id="drilldownTitle"></h1>
+          <span class="drilldown-count" id="drilldownCount" aria-live="polite"></span>
+        </div>
+        <div class="media-scroll" id="drilldownScroll">
+          <div class="timeline-loading" id="gameLoading" role="status" aria-label="Loading game captures" hidden>
+            <span class="bui-skeleton skeleton-date"></span>
+            <div class="capture-grid" aria-hidden="true"><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i></div>
+          </div>
+          <div class="route-empty-wrap" id="gameMissing" hidden>
+            <div class="bui-empty-state" role="status">
+              <span class="bui-empty-icon"><svg class="bui-icon bui-icon-lg" aria-hidden="true"><use href="/assets/library-icons.svg#Gamepad2"></use></svg></span>
+              <h2 class="bui-empty-title" id="gameMissingTitle">Game not found</h2>
+              <p class="bui-empty-desc" id="gameMissingDesc">This game does not exist in your capture library or has no remaining captures.</p>
+              <div class="bui-empty-actions">
+                <a class="bui-btn bui-btn-primary bui-btn-sm" href="/games"><span class="bui-btn-label">Back to games</span></a>
+                <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="gameMissingRetry" hidden><span class="bui-btn-label">Try again</span></button>
+              </div>
+            </div>
+          </div>
+          <section tabindex="-1" id="drilldownGrid" aria-live="polite"></section>
+          <div class="gallery-footer">
+            <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="drilldownMoreBtn" hidden><span class="bui-btn-label">Load more</span></button>
+            <span id="drilldownShownCount" role="status"></span>
+          </div>
         </div>
       </div>
     </div>
 
-  </div>
+    <!-- ── SETTINGS route panel (/settings/:category) ────────────────── -->
+    <div class="tab-panel" id="panelSettings" role="region" aria-labelledby="settingsHeading" hidden>
+      <div class="page-header">
+        <div class="page-header-inner">
+          <div class="page-header-copy">
+            <h1 id="settingsHeading">Settings</h1>
+            <p class="page-header-desc" id="settingsSubtitle">Manage appearance, capture library, rendering, cache, sharing, and security.</p>
+          </div>
+        </div>
+      </div>
 
+      <div class="page-scroll" id="settingsScroll">
+        <div class="settings-layout">
+          <nav class="settings-nav" id="settingsRouteNav" aria-label="Settings categories">
+            <a class="settings-nav-link" href="/settings/appearance" data-category="appearance"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Palette"></use></svg>Appearance</a>
+            <a class="settings-nav-link" href="/settings/library" data-category="library"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Folder"></use></svg>Library</a>
+            <a class="settings-nav-link" href="/settings/rendering" data-category="rendering"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Cpu"></use></svg>Rendering</a>
+            <a class="settings-nav-link" href="/settings/storage" data-category="storage"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#HardDrive"></use></svg>Storage &amp; cache</a>
+            <a class="settings-nav-link" href="/settings/sharing" data-category="sharing"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Link2"></use></svg>Sharing</a>
+            <a class="settings-nav-link" href="/settings/security" data-category="security"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Shield"></use></svg>Security</a>
+            <a class="settings-nav-link" href="/settings/about" data-category="about"><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Info"></use></svg>About &amp; diagnostics</a>
+          </nav>
+
+          <div class="settings-content">
+            <!-- 1. Appearance -->
+            <section class="settings-category-pane" data-settings-category="appearance" aria-labelledby="catAppearanceHead">
+              <div class="settings-pane-head">
+                <h2 id="catAppearanceHead">Appearance</h2>
+                <p>Customize theme, thumbnail density, and navigation layout for this browser.</p>
+              </div>
+              <div class="bui-card">
+                <div class="bui-setting-row">
+                  <div class="bui-setting-copy">
+                    <span class="bui-card-title" id="themeSegLabel">Theme</span>
+                    <span class="bui-card-desc">Follow your system appearance or lock Light or Dark mode.</span>
+                  </div>
+                  <div class="bui-segmented" id="settingsThemeSeg" role="group" aria-labelledby="themeSegLabel">
+                    <button type="button" class="bui-segmented-item" data-value="system" aria-pressed="false"><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Monitor"></use></svg>System</button>
+                    <button type="button" class="bui-segmented-item" data-value="light" aria-pressed="false"><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Sun"></use></svg>Light</button>
+                    <button type="button" class="bui-segmented-item" data-value="dark" aria-pressed="true"><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Moon"></use></svg>Dark</button>
+                  </div>
+                </div>
+                <div class="bui-setting-row">
+                  <div class="bui-setting-copy">
+                    <span class="bui-card-title" id="densitySegLabel">Gallery density</span>
+                    <span class="bui-card-desc">Adjust capture thumbnail size across Recent, Starred, and Game timelines.</span>
+                  </div>
+                  <div class="bui-segmented" id="settingsDensitySeg" role="group" aria-labelledby="densitySegLabel">
+                    <button type="button" class="bui-segmented-item" data-value="compact" aria-pressed="false">Compact</button>
+                    <button type="button" class="bui-segmented-item" data-value="comfortable" aria-pressed="true">Comfortable</button>
+                    <button type="button" class="bui-segmented-item" data-value="large" aria-pressed="false">Large</button>
+                  </div>
+                </div>
+              </div>
+              <div class="bui-switch-card">
+                <div class="bui-switch-card-copy">
+                  <span class="bui-switch-card-title" id="sidebarSwitchLabel">Compact icon rail</span>
+                  <span class="bui-switch-card-desc">Collapse the desktop sidebar to a 60 px icon rail with hover tooltips.</span>
+                </div>
+                <button type="button" class="bui-switch" id="settingsSidebarSwitch" role="switch" aria-checked="false" aria-labelledby="sidebarSwitchLabel">
+                  <span class="bui-switch-thumb" aria-hidden="true"></span>
+                </button>
+              </div>
+            </section>
+
+            <!-- 2. Library -->
+            <section class="settings-category-pane" data-settings-category="library" aria-labelledby="catLibraryHead" hidden>
+              <div class="settings-pane-head">
+                <h2 id="catLibraryHead">Library</h2>
+                <p>Configure where Stash reads captures, how HDR/SDR pairs are grouped, and how capture dates are interpreted.</p>
+              </div>
+              <form class="bui-card" id="folderForm">
+                <div class="bui-field">
+                  <label class="bui-label" for="folderInput">Capture folder</label>
+                  <div class="bui-input-shell">
+                    <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Folder"></use></svg>
+                    <input class="bui-input bui-mono" type="text" id="folderInput" spellcheck="false" autocomplete="off" placeholder="/captures">
+                  </div>
+                  <span class="bui-hint">Use <code class="bui-mono">/captures</code> in Docker or an absolute Linux path. Original files are always opened read-only.</span>
+                </div>
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="folderMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="saveFolderBtn"><span class="bui-btn-label">Update folder</span></button>
+                  </div>
+                </div>
+              </form>
+
+              <div class="bui-switch-card">
+                <div class="bui-switch-card-copy">
+                  <span class="bui-switch-card-title" id="groupSwitchLabel">Group matching PNG and JPEG XR captures</span>
+                  <span class="bui-switch-card-desc">Display one tile per verified HDR/SDR pair while keeping both original downloads accessible.</span>
+                  <span class="bui-hint bui-tabular" id="groupingCounts"></span>
+                  <span class="bui-inline-status bad" id="groupingMsg" aria-live="polite"></span>
+                </div>
+                <button type="button" class="bui-switch" id="groupCapturesSwitch" role="switch" aria-checked="true" aria-labelledby="groupSwitchLabel">
+                  <span class="bui-switch-thumb" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <form class="bui-card" id="timezoneForm">
+                <div class="bui-field">
+                  <label class="bui-label" for="captureTimezone">Capture timezone</label>
+                  <div class="bui-input-shell">
+                    <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Calendar"></use></svg>
+                    <input class="bui-input" type="text" id="captureTimezone" maxlength="120" placeholder="Europe/Paris" spellcheck="false" autocomplete="off" aria-describedby="captureTimezoneHint">
+                  </div>
+                  <span class="bui-hint" id="captureTimezoneHint">IANA timezone recorded in local capture filenames (for example <code class="bui-mono">America/New_York</code> or <code class="bui-mono">Asia/Riyadh</code>). Leave blank to skip timezone-less filenames.</span>
+                </div>
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="captureTimezoneMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="saveCaptureTimezone"><span class="bui-btn-label">Save timezone</span></button>
+                  </div>
+                </div>
+              </form>
+            </section>
+
+            <!-- 3. Rendering -->
+            <section class="settings-category-pane" data-settings-category="rendering" aria-labelledby="catRenderingHead" hidden>
+              <div class="settings-pane-head">
+                <h2 id="catRenderingHead">Rendering</h2>
+                <p>Choose software or qualified Linux GPU acceleration for video preview encoding and set worker concurrency.</p>
+              </div>
+              <form class="bui-card" id="renderForm">
+                <fieldset class="bui-radio-group" style="border:0; padding:0;" id="renderModeOptions">
+                  <legend class="bui-label" style="margin-bottom:8px;">Rendering engine</legend>
+                  <label class="bui-radio-card">
+                    <input type="radio" name="settingsRenderMode" value="software">
+                    <div class="bui-switch-card-copy">
+                      <span class="bui-switch-card-title">Software rendering</span>
+                      <span class="bui-switch-card-desc">Reliable FFmpeg software encoding (<code class="bui-mono">libx264</code>) that works on every Linux host.</span>
+                    </div>
+                  </label>
+                  <label class="bui-radio-card">
+                    <input type="radio" name="settingsRenderMode" value="hardware">
+                    <div class="bui-switch-card-copy">
+                      <span class="bui-switch-card-title">Hardware acceleration <span class="bui-badge bui-badge-accent" id="hardwareLabel">Checking…</span></span>
+                      <span class="bui-switch-card-desc" id="hardwareDesc">Tests available Linux GPU encoders (VAAPI, NVENC, QSV, AMF).</span>
+                    </div>
+                  </label>
+                </fieldset>
+
+                <div class="bui-field">
+                  <label class="bui-label" for="hardwareDeviceSelect">Hardware device</label>
+                  <div class="bui-input-shell bui-select-shell">
+                    <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Cpu"></use></svg>
+                    <select class="bui-select" id="hardwareDeviceSelect">
+                      <option value="auto">Auto</option>
+                    </select>
+                    <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
+                  </div>
+                </div>
+
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="renderMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="saveRenderBtn"><span class="bui-btn-label">Apply rendering</span></button>
+                  </div>
+                </div>
+              </form>
+
+              <form class="bui-card" id="settingsWorkersForm">
+                <div class="bui-card-head">
+                  <div>
+                    <div class="bui-card-title">Worker concurrency</div>
+                    <p class="bui-card-desc">Maximum number of simultaneous thumbnail, preview, and JPEG XR background render workers.</p>
+                  </div>
+                </div>
+                <div class="bui-field" style="max-width: 200px;">
+                  <label class="bui-label" for="settingsWorkersInput">Media worker limit</label>
+                  <div class="bui-input-shell">
+                    <input class="bui-input bui-tabular" type="number" id="settingsWorkersInput" min="1" max="8" step="1" required disabled>
+                  </div>
+                  <span class="bui-hint" id="settingsWorkersHint">Whole number between 1 and 8.</span>
+                </div>
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="settingsWorkersMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-secondary bui-btn-sm" id="settingsWorkersSave" disabled><span class="bui-btn-label">Save limit</span></button>
+                  </div>
+                </div>
+              </form>
+            </section>
+
+            <!-- 4. Storage & cache -->
+            <section class="settings-category-pane" data-settings-category="storage" aria-labelledby="catStorageHead" hidden>
+              <div class="settings-pane-head">
+                <h2 id="catStorageHead">Storage &amp; cache</h2>
+                <p>Inspect managed derivative cache usage under <code class="bui-mono">media-cache-v2/</code>. Clearing or rebuilding never touches original captures.</p>
+              </div>
+
+              <div class="stat-strip" aria-label="Cache summary">
+                <div class="stat-tile">
+                  <span class="stat-tile-label">Total cache</span>
+                  <span class="stat-tile-value" id="cacheTotalStat">—</span>
+                </div>
+                <div class="stat-tile">
+                  <span class="stat-tile-label">Temporary staging</span>
+                  <span class="stat-tile-value" id="cacheTempStat">—</span>
+                </div>
+                <div class="stat-tile">
+                  <span class="stat-tile-label">Confirmed orphans</span>
+                  <span class="stat-tile-value" id="cacheOrphanStat">—</span>
+                </div>
+              </div>
+
+              <div class="bui-card">
+                <div class="bui-card-head">
+                  <div>
+                    <div class="bui-card-title">Derivative categories</div>
+                    <p class="bui-card-desc" id="cacheSummaryNote">Waiting for cache measurement…</p>
+                  </div>
+                </div>
+
+                <div class="data-list">
+                  <div class="data-row">
+                    <div class="data-row-main">
+                      <span class="data-row-title">Thumbnails</span>
+                      <span class="data-row-meta" id="cacheCatThumbnail">Loading…</span>
+                    </div>
+                    <div class="data-row-actions">
+                      <button type="button" class="bui-btn bui-btn-danger-ghost bui-btn-sm" data-cache-action="clear" data-cache-category="thumbnail"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Trash2"></use></svg><span class="bui-btn-label">Clear</span></button>
+                      <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" data-cache-action="rebuild" data-cache-category="thumbnail"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg><span class="bui-btn-label">Rebuild</span></button>
+                    </div>
+                  </div>
+
+                  <div class="data-row">
+                    <div class="data-row-main">
+                      <span class="data-row-title">Video previews</span>
+                      <span class="data-row-meta" id="cacheCatPreview">Loading…</span>
+                    </div>
+                    <div class="data-row-actions">
+                      <button type="button" class="bui-btn bui-btn-danger-ghost bui-btn-sm" data-cache-action="clear" data-cache-category="preview"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Trash2"></use></svg><span class="bui-btn-label">Clear</span></button>
+                      <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" data-cache-action="rebuild" data-cache-category="preview"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg><span class="bui-btn-label">Rebuild</span></button>
+                    </div>
+                  </div>
+
+                  <div class="data-row">
+                    <div class="data-row-main">
+                      <span class="data-row-title">Compatible JPEG XR images</span>
+                      <span class="data-row-meta" id="cacheCatRendition">Loading…</span>
+                    </div>
+                    <div class="data-row-actions">
+                      <button type="button" class="bui-btn bui-btn-danger-ghost bui-btn-sm" data-cache-action="clear" data-cache-category="rendition"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Trash2"></use></svg><span class="bui-btn-label">Clear</span></button>
+                      <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" data-cache-action="rebuild" data-cache-category="rendition"><svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg><span class="bui-btn-label">Rebuild</span></button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="bui-card-footer" id="cacheFooter" hidden>
+                  <span class="bui-inline-status" id="cacheMsg" aria-live="polite"></span>
+                </div>
+              </div>
+            </section>
+
+            <!-- 5. Sharing -->
+            <section class="settings-category-pane" data-settings-category="sharing" aria-labelledby="catSharingHead" hidden>
+              <div class="settings-pane-head">
+                <h2 id="catSharingHead">Sharing</h2>
+                <p>Configure the public origin used when generating 24-hour read-only capture share links.</p>
+              </div>
+              <form class="bui-card" id="siteUrlForm">
+                <div class="bui-field">
+                  <label class="bui-label" for="siteUrlInput">Public share URL</label>
+                  <div class="bui-input-shell">
+                    <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Link2"></use></svg>
+                    <input class="bui-input" type="text" id="siteUrlInput" spellcheck="false" autocomplete="off" placeholder="https://stash.example.com">
+                  </div>
+                  <span class="bui-hint">Leave blank to use the browser's current origin. Link format preview: <code class="share-preview-code" id="siteUrlPreview">/s/&lt;token&gt;</code></span>
+                </div>
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="siteUrlMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="saveSiteUrlBtn"><span class="bui-btn-label">Save URL</span></button>
+                  </div>
+                </div>
+              </form>
+            </section>
+
+            <!-- 6. Security -->
+            <section class="settings-category-pane" data-settings-category="security" aria-labelledby="catSecurityHead" hidden>
+              <div class="settings-pane-head">
+                <h2 id="catSecurityHead">Security</h2>
+                <p>Update your account password and configure reverse proxy and session cookie policies.</p>
+              </div>
+
+              <form class="bui-card" id="passwordForm">
+                <div class="bui-card-head">
+                  <div>
+                    <div class="bui-card-title">Change password</div>
+                    <p class="bui-card-desc">Choose a strong password of at least 8 characters.</p>
+                  </div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="bui-field">
+                    <label class="bui-label" for="currentPass">Current password</label>
+                    <div class="bui-input-shell">
+                      <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>
+                      <input class="bui-input" type="password" id="currentPass" placeholder="Current password" autocomplete="current-password">
+                      <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" data-password-toggle aria-label="Show password" aria-pressed="false">
+                        <svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Eye"></use></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="bui-field">
+                    <label class="bui-label" for="newPass">New password</label>
+                    <div class="bui-input-shell">
+                      <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>
+                      <input class="bui-input" type="password" id="newPass" placeholder="At least 8 characters" autocomplete="new-password">
+                      <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" data-password-toggle aria-label="Show password" aria-pressed="false">
+                        <svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Eye"></use></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="passMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="savePassBtn"><span class="bui-btn-label">Update password</span></button>
+                  </div>
+                </div>
+              </form>
+
+              <form class="bui-card" id="securityForm">
+                <div class="bui-card-head">
+                  <div>
+                    <div class="bui-card-title">Reverse proxy &amp; session cookies</div>
+                    <p class="bui-card-desc">Changes apply after restarting the Stash server.</p>
+                  </div>
+                </div>
+
+                <div class="bui-banner bui-banner-warning" id="securityEnvNotice" role="status" hidden>
+                  <svg class="bui-icon bui-icon-md" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>
+                  <span id="securityEnvNoticeText"></span>
+                </div>
+
+                <div class="bui-banner bui-banner-info" id="securityRestartBanner" role="status" hidden>
+                  <svg class="bui-icon bui-icon-md" aria-hidden="true"><use href="/assets/library-icons.svg#Info"></use></svg>
+                  <span>Settings saved. Restart the Stash server or container to apply proxy and cookie changes.</span>
+                </div>
+
+                <div class="form-stack">
+                  <div class="bui-field">
+                    <div class="bui-label-row">
+                      <label class="bui-label" for="trustProxySelect">Trusted proxy</label>
+                      <span class="bui-badge bui-badge-warning" id="trustProxyEnvBadge" hidden><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>Env: TRUST_PROXY</span>
+                    </div>
+                    <div class="bui-input-shell bui-select-shell" id="trustProxyShell">
+                      <select class="bui-select" id="trustProxySelect">
+                        <option value="off">Off — direct connections only</option>
+                        <option value="on">On — trust any proxy</option>
+                        <option value="hops">Hops — trust a fixed number of proxies</option>
+                      </select>
+                      <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
+                    </div>
+                  </div>
+
+                  <div class="bui-field" id="trustProxyHopsWrap" hidden style="max-width: 180px;">
+                    <label class="bui-label" for="trustProxyHops">Trusted proxy hops</label>
+                    <div class="bui-input-shell">
+                      <input class="bui-input bui-tabular" type="number" id="trustProxyHops" min="1" max="9" step="1" value="1">
+                    </div>
+                    <span class="bui-hint">Whole number between 1 and 9.</span>
+                  </div>
+
+                  <div class="bui-field">
+                    <div class="bui-label-row">
+                      <label class="bui-label" for="cookieSecureSelect">Session cookie secure</label>
+                      <span class="bui-badge bui-badge-warning" id="cookieSecureEnvBadge" hidden><svg class="bui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>Env: SESSION_COOKIE_SECURE</span>
+                    </div>
+                    <div class="bui-input-shell bui-select-shell" id="cookieSecureShell">
+                      <select class="bui-select" id="cookieSecureSelect">
+                        <option value="auto">Auto — secure when request is HTTPS</option>
+                        <option value="true">Always — require HTTPS</option>
+                        <option value="false">Never — allow plain HTTP</option>
+                      </select>
+                      <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="bui-card-footer">
+                  <span class="bui-inline-status" id="securityMsg" aria-live="polite"></span>
+                  <div class="bui-card-actions">
+                    <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="saveSecurityBtn"><span class="bui-btn-label">Save security</span></button>
+                  </div>
+                </div>
+              </form>
+            </section>
+
+            <!-- 7. About & diagnostics -->
+            <section class="settings-category-pane" data-settings-category="about" aria-labelledby="catAboutHead" hidden>
+              <div class="settings-pane-head">
+                <h2 id="catAboutHead">About &amp; diagnostics</h2>
+                <p>Server version, Linux runtime environment, media tool probes, and recent worker diagnostics.</p>
+              </div>
+
+              <div class="bui-card">
+                <div class="about-hero">
+                  <span class="bui-brand-mark"><img src="/favicon.svg" alt="Stash"></span>
+                  <div class="bui-setting-copy">
+                    <span class="bui-headline">Stash <span class="bui-tabular" data-app-version></span></span>
+                    <span class="bui-card-desc">Personal game capture archive · Linux &amp; Docker</span>
+                  </div>
+                </div>
+                <div class="kv-list">
+                  <div class="kv-row"><span class="kv-key">Runtime platform</span><span class="kv-val" id="aboutPlatform">Checking…</span></div>
+                  <div class="kv-row"><span class="kv-key">FFmpeg</span><span class="kv-val" id="diagFfmpeg">Waiting for probe…</span></div>
+                  <div class="kv-row"><span class="kv-key">FFprobe</span><span class="kv-val" id="diagFfprobe">Waiting for probe…</span></div>
+                  <div class="kv-row"><span class="kv-key">JPEG XR decoders</span><span class="kv-val" id="diagJpegXr">Waiting for probe…</span></div>
+                  <div class="kv-row"><span class="kv-key">Hardware encoders</span><span class="kv-val" id="diagHardware">Waiting for probe…</span></div>
+                  <div class="kv-row"><span class="kv-key">Render engines</span><span class="kv-val" id="diagEngines">Waiting for probe…</span></div>
+                  <div class="kv-row"><span class="kv-key">Last successful scan</span><span class="kv-val bui-tabular" id="diagLastScan">—</span></div>
+                  <div class="kv-row"><span class="kv-key">Last render pass</span><span class="kv-val bui-tabular" id="diagLastRender">—</span></div>
+                </div>
+              </div>
+
+              <div class="bui-card">
+                <div class="bui-card-head">
+                  <div>
+                    <div class="bui-card-title">Recent diagnostic errors</div>
+                    <p class="bui-card-desc">Bounded list of the most recent scan, render, metadata, and cache maintenance errors.</p>
+                  </div>
+                </div>
+                <div class="error-log-list" id="aboutRecentErrors">
+                  <span class="bui-hint">No recent errors.</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── BACKGROUND TASKS route panel (/tasks) ─────────────────────── -->
+    <div class="tab-panel" id="panelTasks" role="region" aria-labelledby="backgroundTasksTitle" hidden>
+      <div class="page-header">
+        <div class="page-header-inner">
+          <div class="page-header-copy">
+            <div class="page-header-title-row">
+              <h1 id="backgroundTasksTitle" tabindex="-1">Background tasks</h1>
+              <span class="bui-badge" id="tasksOverallBadge">Loading…</span>
+            </div>
+            <p class="page-header-desc">Live library scan status, background media rendering queue, worker concurrency, and recent errors.</p>
+          </div>
+          <div class="page-header-actions">
+            <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="taskPause" disabled>
+              <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Pause"></use></svg>
+              <span class="bui-btn-label" id="taskPauseLabel">Pause media jobs</span>
+            </button>
+            <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="taskRetry" disabled>
+              <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg>
+              <span class="bui-btn-label" id="taskRetryLabel">Retry failed renders</span>
+            </button>
+            <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="taskRescan" disabled>
+              <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#RotateCw"></use></svg>
+              <span class="bui-btn-label">Rescan library</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="page-scroll" id="tasksScroll">
+        <div class="tasks-layout">
+          <div class="bui-banner bui-banner-danger" id="tasksOfflineBanner" role="alert" hidden>
+            <svg class="bui-icon bui-icon-md" aria-hidden="true"><use href="/assets/library-icons.svg#AlertCircle"></use></svg>
+            <span id="tasksOfflineText">Background task status unavailable.</span>
+          </div>
+
+          <!-- Library Scan Card -->
+          <section class="bui-card" aria-labelledby="taskScanHead">
+            <div class="bui-card-head">
+              <div>
+                <div class="page-header-title-row">
+                  <h2 class="bui-card-title" id="taskScanHead">Library scan</h2>
+                  <span class="bui-badge" id="scanHealthBadge">Waiting</span>
+                  <span class="bui-badge bui-badge-warning" id="scanStaleBadge" hidden>Stale inventory</span>
+                </div>
+                <p class="bui-card-desc" id="scanLastTime">Last successful scan: None yet</p>
+              </div>
+            </div>
+            <div class="bui-progress" id="scanProgressWrap" hidden>
+              <div class="bui-progress-header">
+                <span class="bui-caption-1 bui-text-secondary">Scanning capture library…</span>
+              </div>
+              <div class="bui-progress-track" role="progressbar" aria-label="Library scan in progress">
+                <span class="bui-progress-sweep"></span>
+              </div>
+            </div>
+            <div class="task-counters" id="scanCounters">Loading background tasks…</div>
+          </section>
+
+          <!-- Media Workers & Render Queue Card -->
+          <section class="bui-card" aria-labelledby="taskRenderHead">
+            <div class="bui-card-head">
+              <div>
+                <div class="page-header-title-row">
+                  <h2 class="bui-card-title" id="taskRenderHead">Media workers &amp; render queue</h2>
+                  <span class="bui-badge" id="workerStateBadge">Ready</span>
+                </div>
+                <p class="bui-card-desc bui-tabular" id="mediaWorkerStatus">Loading worker activity…</p>
+              </div>
+              <form class="worker-inline-form" id="taskWorkersForm">
+                <div class="bui-field">
+                  <label class="bui-caption-1 bui-text-secondary" for="taskWorkers">Worker limit</label>
+                  <div class="bui-input-shell bui-input-shell-sm">
+                    <input class="bui-input bui-tabular" type="number" id="taskWorkers" min="1" max="8" step="1" required disabled>
+                  </div>
+                </div>
+                <button type="submit" class="bui-btn bui-btn-secondary bui-btn-sm" id="taskWorkersSave" disabled><span class="bui-btn-label">Save</span></button>
+              </form>
+            </div>
+
+            <div class="bui-progress" id="renderProgressWrap">
+              <div class="bui-progress-header">
+                <span class="bui-caption-1 bui-text-secondary" id="renderProgressText">No render jobs admitted yet</span>
+                <span class="bui-caption-1 bui-text-secondary bui-tabular" id="renderProgressPct"></span>
+              </div>
+              <div class="bui-progress-track" id="renderProgressTrack" role="progressbar" aria-label="Admitted render jobs" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+                <span class="bui-progress-fill" id="renderProgressFill" style="transform: scaleX(0)"></span>
+              </div>
+            </div>
+
+            <div class="data-list" aria-label="Task breakdown by category">
+              <div class="data-row">
+                <div class="data-row-main">
+                  <span class="data-row-title">Thumbnails</span>
+                  <span class="data-row-meta" id="thumbnailBatchMeta"></span>
+                </div>
+                <div class="task-category-pills" id="thumbnailTasks"></div>
+              </div>
+              <div class="data-row">
+                <div class="data-row-main">
+                  <span class="data-row-title">Video previews</span>
+                  <span class="data-row-meta" id="previewBatchMeta"></span>
+                </div>
+                <div class="task-category-pills" id="previewTasks"></div>
+              </div>
+              <div class="data-row">
+                <div class="data-row-main">
+                  <span class="data-row-title">JPEG XR renditions</span>
+                  <span class="data-row-meta" id="renditionBatchMeta"></span>
+                </div>
+                <div class="task-category-pills" id="renditionTasks"></div>
+              </div>
+              <div class="data-row">
+                <div class="data-row-main">
+                  <span class="data-row-title">Metadata probes</span>
+                  <span class="data-row-meta">On-demand FFprobe inspection pool</span>
+                </div>
+                <div class="task-category-pills" id="metadataTasks"></div>
+              </div>
+              <div class="data-row">
+                <div class="data-row-main">
+                  <span class="data-row-title">Cache cleanup</span>
+                  <span class="data-row-meta">Automatic staging &amp; confirmed-orphan maintenance</span>
+                </div>
+                <div class="task-category-pills" id="cleanupTasks"></div>
+              </div>
+            </div>
+
+            <div class="bui-inline-status" id="taskActionMsg" role="status" hidden></div>
+          </section>
+
+          <!-- Recent Errors Card -->
+          <section class="bui-card" aria-labelledby="taskErrorsHead">
+            <div class="bui-card-head">
+              <div>
+                <h2 class="bui-card-title" id="taskErrorsHead">Recent errors</h2>
+                <p class="bui-card-desc">Up to 12 most recent background task failures across scan, rendering, metadata, and cleanup.</p>
+              </div>
+            </div>
+            <div class="error-log-list" id="taskRecentErrors">
+              <span class="bui-hint">No recent errors.</span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── NOT FOUND route panel (authenticated 404) ─────────────────── -->
+    <div class="tab-panel" id="panelNotFound" role="region" aria-labelledby="notFoundTitle" hidden>
+      <div class="route-empty-wrap">
+        <div class="bui-empty-state" role="status">
+          <span class="bui-empty-icon"><svg class="bui-icon bui-icon-lg" aria-hidden="true"><use href="/assets/library-icons.svg#SearchX"></use></svg></span>
+          <h1 class="bui-empty-title" id="notFoundTitle">Page not found</h1>
+          <p class="bui-empty-desc">The page you requested does not exist or may have moved.</p>
+          <div class="bui-empty-actions">
+            <a class="bui-btn bui-btn-primary bui-btn-sm" href="/recent"><span class="bui-btn-label">Back to Recent</span></a>
+            <a class="bui-btn bui-btn-secondary bui-btn-sm" href="/games"><span class="bui-btn-label">Browse Games</span></a>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
 
   <!-- ── Lightbox ──────────────────────────────────────────────────── -->
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Capture viewer" aria-hidden="true">
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Capture viewer" aria-hidden="true" inert>
     <div class="viewer-dialog">
-      <div class="viewer-head"><h2 id="lbName"></h2><button type="button" class="lb-close" id="lbClose" aria-label="Close viewer">×</button></div>
-      <div class="lb-content" id="lbContent"></div>
-      <div class="viewer-toolbar"><div class="viewer-nav">
-        <button type="button" class="lb-nav lb-prev" id="lbPrev" aria-label="Previous capture" hidden><svg class="lb-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="15 5 8 12 15 19"></polyline></svg></button>
-    <button type="button" class="lb-nav lb-next" id="lbNext" aria-label="Next capture" hidden><svg class="lb-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline points="9 5 16 12 9 19"></polyline></svg></button>
+      <div class="viewer-head">
+        <h2 id="lbName"></h2>
+        <button type="button" class="bui-btn bui-btn-ghost bui-btn-sm bui-btn-icon" id="lbClose" aria-label="Close viewer">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#X"></use></svg>
+        </button>
       </div>
-      <div class="lb-controls">
-      <button type="button" class="lb-star" id="lbStar" aria-label="Star capture"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg></button>
-      <button type="button" class="lb-share" id="lbShare" aria-label="Create share link">Share</button>
-      <select class="lb-variant" id="lbVariant" aria-label="Capture format" hidden>
-        <option value="png">SDR PNG</option>
-        <option value="jpegXr">JPEG XR</option>
-      </select>
-      <a class="lb-share jpeg-xr-download" id="lbDownload" aria-label="Download original capture" hidden>Download original</a>
-    </div>
-</div>
-    <div class="lb-meta" id="lbMeta" hidden>
-      <span class="lb-meta-game" id="lbGame"></span>
-      <div class="lb-meta-sep"></div>
-      <span class="lb-meta-platform" id="lbPlatform" hidden></span>
-      <div class="lb-meta-sep" id="lbPlatformSep" hidden></div>
-
-      <button type="button" class="lb-meta-date capture-date-button" id="lbDate" aria-label="Inspect or edit capture date"></button>
-      <div class="lb-meta-sep" id="lbMetaSep2" hidden></div>
-      <span class="lb-meta-detail" id="lbDetail" hidden></span>
-      <details class="lb-technical" id="lbTechnical">
-        <summary>Details</summary>
-        <div class="lb-technical-panel"><p id="lbTechnicalStatus" role="status"></p><dl id="lbTechnicalFields"></dl></div>
-      </details>
-    </div>
+      <div class="lb-content" id="lbContent"></div>
+      <div class="viewer-toolbar">
+        <div class="viewer-nav">
+          <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm bui-btn-icon" id="lbPrev" aria-label="Previous capture" hidden>
+            <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronLeft"></use></svg>
+          </button>
+          <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm bui-btn-icon" id="lbNext" aria-label="Next capture" hidden>
+            <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronRight"></use></svg>
+          </button>
+        </div>
+        <div class="lb-controls">
+          <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm bui-btn-icon lb-star" id="lbStar" aria-label="Star capture">
+            <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg>
+          </button>
+          <div class="bui-input-shell bui-input-shell-sm bui-select-shell lb-variant-shell" id="lbVariantWrap" hidden>
+            <select class="bui-select" id="lbVariant" aria-label="Capture format">
+              <option value="png">SDR PNG</option>
+              <option value="jpegXr">JPEG XR</option>
+            </select>
+            <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
+          </div>
+          <a class="bui-btn bui-btn-secondary bui-btn-sm" id="lbDownload" aria-label="Download original capture" hidden>
+            <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Download"></use></svg>
+            <span class="bui-btn-label">Download</span>
+          </a>
+          <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="lbShare" aria-label="Create share link">
+            <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Share2"></use></svg>
+            <span class="bui-btn-label">Share</span>
+          </button>
+        </div>
+      </div>
+      <div class="lb-meta" id="lbMeta" hidden>
+        <span class="lb-meta-game" id="lbGame"></span>
+        <span class="lb-meta-sep" aria-hidden="true"></span>
+        <span class="lb-meta-platform" id="lbPlatform" hidden></span>
+        <span class="lb-meta-sep" id="lbPlatformSep" aria-hidden="true" hidden></span>
+        <button type="button" class="capture-date-button" id="lbDate" data-tooltip="Inspect or edit capture date"></button>
+        <span class="lb-meta-sep" id="lbMetaSep2" aria-hidden="true" hidden></span>
+        <span class="lb-meta-detail" id="lbDetail" hidden></span>
+        <details class="lb-technical" id="lbTechnical">
+          <summary><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Info"></use></svg>Technical details</summary>
+          <div class="lb-technical-panel"><p id="lbTechnicalStatus" role="status"></p><dl id="lbTechnicalFields"></dl></div>
+        </details>
+      </div>
     </div>
   </div>
 
-  <div class="modal" id="dateModal" role="dialog" aria-modal="true" aria-labelledby="dateTitle" aria-hidden="true">
+  <!-- ── Capture date modal ────────────────────────────────────────── -->
+  <div class="modal" id="dateModal" role="dialog" aria-modal="true" aria-labelledby="dateTitle" aria-hidden="true" inert>
     <form class="modal-card" id="dateForm">
-      <div class="modal-title" id="dateTitle">CAPTURE DATE</div>
-      <div class="modal-sub" id="dateOriginal"></div>
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="dateTitle">Capture date</div>
+          <div class="modal-sub" id="dateOriginal"></div>
+        </div>
+        <button type="button" class="bui-btn bui-btn-ghost bui-btn-sm bui-btn-icon" id="dateCloseIcon" aria-label="Close capture date dialog">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#X"></use></svg>
+        </button>
+      </div>
       <dl class="capture-date-details">
         <dt>Detected capture</dt><dd id="dateDetected">—</dd>
         <dt>File modified</dt><dd id="dateModified">—</dd>
         <dt>Source</dt><dd id="dateEvidence">—</dd>
       </dl>
-      <label for="dateInput">Date and time</label>
-      <input type="text" id="dateInput" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="dateHint" disabled required>
-      <p class="settings-msg" id="dateHint"></p>
-      <p class="settings-msg" id="dateMsg" aria-live="polite"></p>
+      <div class="bui-field">
+        <label class="bui-label" for="dateInput">Date and time</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Calendar"></use></svg>
+          <input class="bui-input bui-mono" type="text" id="dateInput" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="dateHint" disabled required>
+        </div>
+        <span class="bui-hint" id="dateHint"></span>
+        <span class="bui-inline-status" id="dateMsg" aria-live="polite"></span>
+      </div>
       <div class="modal-actions">
-        <button type="button" class="ghost" id="dateReset" disabled>RESET</button>
-        <button type="submit" id="dateSave" disabled>SAVE</button>
-        <button type="button" class="ghost" id="dateClose">CLOSE</button>
+        <button type="button" class="bui-btn bui-btn-ghost bui-btn-sm" id="dateReset" disabled><span class="bui-btn-label">Reset to detected</span></button>
+        <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="dateClose"><span class="bui-btn-label">Close</span></button>
+        <button type="submit" class="bui-btn bui-btn-primary bui-btn-sm" id="dateSave" disabled><span class="bui-btn-label">Save date</span></button>
       </div>
     </form>
   </div>
 
   <!-- ── Share modal ───────────────────────────────────────────────── -->
-  <div class="modal" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" aria-hidden="true">
+  <div class="modal" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" aria-hidden="true" inert>
     <div class="modal-card" role="document">
-      <div class="modal-title" id="shareModalTitle">SHARE LINK</div>
-      <div class="modal-sub">EXPIRES IN 24 HOURS · READ-ONLY</div>
-      <input type="text" id="shareUrl" readonly aria-label="Share URL">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="shareModalTitle">Share link</div>
+          <div class="modal-sub">Expires in 24 hours · read-only access</div>
+        </div>
+        <button type="button" class="bui-btn bui-btn-ghost bui-btn-sm bui-btn-icon" id="shareCloseIcon" aria-label="Close share dialog">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#X"></use></svg>
+        </button>
+      </div>
+      <div class="bui-field">
+        <label class="bui-label" for="shareUrl">Public link</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Link2"></use></svg>
+          <input class="bui-input bui-mono" type="text" id="shareUrl" readonly aria-label="Share URL">
+        </div>
+      </div>
       <div class="modal-actions">
-        <button type="button" id="copyBtn">⊕ COPY</button>
-        <button type="button" class="ghost" id="shareClose">CLOSE</button>
+        <a class="bui-btn bui-btn-secondary bui-btn-sm" id="shareOpenLink" href="#" target="_blank" rel="noopener">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#ExternalLink"></use></svg>
+          <span class="bui-btn-label">Open link</span>
+        </a>
+        <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="copyBtn">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Copy"></use></svg>
+          <span class="bui-btn-label">Copy link</span>
+        </button>
+        <button type="button" class="bui-btn bui-btn-ghost bui-btn-sm" id="shareClose"><span class="bui-btn-label">Close</span></button>
       </div>
     </div>
   </div>
 
-  <!-- ── Settings modal ────────────────────────────────────────────── -->
-  <div class="modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle" aria-hidden="true">
-    <div class="modal-card modal-card-wide" role="document">
-      <header class="system-head"><h2 id="settingsModalTitle">Settings</h2><button type="button" class="ghost" id="settingsClose">Close</button></header>
-      <nav class="system-tabs" aria-label="System screens"><button type="button" id="settingsView">Settings</button><button type="button" id="tasksView">Background tasks</button></nav>
-
-      <div class="settings-section">
-        <label for="themeMode">Appearance</label>
-        <select id="themeMode"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
-      </div>
-      <div class="settings-section">
-        <label for="folderInput">Capture folder</label>
-        <input type="text" id="folderInput" spellcheck="false" autocomplete="off">
-        <div class="modal-actions">
-          <button type="button" id="saveFolderBtn">UPDATE</button>
-        </div>
-        <div class="settings-msg" id="folderMsg" aria-live="polite"></div>
-      </div>
-
-      <div class="settings-section">
-        <label for="groupCaptures"><input type="checkbox" id="groupCaptures"> Group matching PNG and JPEG XR captures</label>
-        <div class="settings-msg" id="groupingCounts"></div>
-        <div class="settings-msg" id="groupingMsg" aria-live="polite"></div>
-      </div>
-
-      <div class="settings-section">
-        <label for="captureTimezone">Capture timezone</label>
-        <input type="text" id="captureTimezone" maxlength="120" placeholder="Europe/Paris" spellcheck="false" autocomplete="off" aria-describedby="captureTimezoneHint">
-        <div class="settings-msg" id="captureTimezoneHint">Use the timezone recorded in your local capture clocks. Leave blank to skip dates with no timezone.</div>
-        <div class="modal-actions"><button type="button" id="saveCaptureTimezone">SAVE</button></div>
-        <div class="settings-msg" id="captureTimezoneMsg" aria-live="polite"></div>
-      </div>
-
-      <div class="settings-section">
-        <label for="siteUrlInput">Public share URL</label>
-        <input type="text" id="siteUrlInput" spellcheck="false" autocomplete="off" placeholder="https://stash.example.com">
-        <div class="modal-actions">
-          <button type="button" id="saveSiteUrlBtn">UPDATE</button>
-        </div>
-        <div class="settings-msg" id="siteUrlMsg" aria-live="polite"></div>
-      </div>
-
-      <div class="settings-section">
-        <label>Change password</label>
-        <input type="password" aria-label="Current password" id="currentPass" placeholder="current password" autocomplete="current-password">
-        <input type="password" aria-label="New password" id="newPass" placeholder="new password (8+ chars)" autocomplete="new-password">
-        <div class="modal-actions">
-          <button type="button" id="savePassBtn">CHANGE</button>
-        </div>
-        <div class="settings-msg" id="passMsg" aria-live="polite"></div>
-      </div>
-
-      <div class="settings-section">
-        <label>Rendering</label>
-        <div class="render-mode-options" id="renderModeOptions">
-          <label class="render-mode-option">
-            <input type="radio" name="settingsRenderMode" value="software">
-            <div>
-              <div class="render-mode-title">Software</div>
-              <div class="render-mode-desc">works everywhere</div>
-            </div>
-          </label>
-          <label class="render-mode-option">
-            <input type="radio" name="settingsRenderMode" value="hardware">
-            <div>
-              <div class="render-mode-title">Hardware <span id="hardwareLabel" class="render-mode-hint">auto-detect</span></div>
-              <div class="render-mode-desc" id="hardwareDesc">tests available Linux GPU encoders</div>
-            </div>
-          </label>
-        </div>
-        <label for="hardwareDeviceSelect">Hardware device</label>
-        <select id="hardwareDeviceSelect">
-          <option value="auto">Auto</option>
-        </select>
-        <div class="modal-actions">
-          <button type="button" id="saveRenderBtn">APPLY</button>
-        </div>
-        <div class="settings-msg" id="renderMsg" aria-live="polite"></div>
-      </div>
-
-      <section class="settings-section task-section" aria-labelledby="backgroundTasksTitle">
-        <h2 class="section-label" id="backgroundTasksTitle" tabindex="-1">Background tasks</h2>
-        <div class="settings-msg" id="scanStatus">Loading background tasks…</div>
-        <progress id="scanProgress" aria-label="Library scan in progress" hidden></progress>
-        <div class="settings-msg" id="mediaWorkerStatus"></div>
-        <div class="settings-msg" id="renderProgressText"></div>
-        <progress id="renderProgress" aria-label="Admitted render jobs" hidden></progress>
-        <ul class="settings-msg task-list" aria-label="Task counts">
-          <li id="thumbnailTasks"></li>
-          <li id="previewTasks"></li>
-          <li id="renditionTasks"></li>
-          <li id="metadataTasks"></li>
-          <li id="cleanupTasks"></li>
-        </ul>
-        <div class="settings-msg" id="migrationStats" aria-live="polite"></div>
-        <progress id="migrationProgress" aria-label="Legacy migration progress" hidden></progress>
-        <div class="modal-actions task-actions">
-          <button type="button" class="ghost" id="taskPause" disabled>Pause media jobs</button>
-          <button type="button" class="ghost" id="taskRetry" disabled>Retry failed renders</button>
-          <button type="button" class="ghost" id="taskRescan" disabled>Rescan library</button>
-        </div>
-        <form id="taskWorkersForm">
-          <label for="taskWorkers" class="stacked-label">Media worker limit</label>
-          <input type="number" id="taskWorkers" class="compact-number" min="1" max="8" step="1" required disabled>
-          <button type="submit" class="ghost" id="taskWorkersSave" disabled>Save worker limit</button>
-        </form>
-        <div class="settings-msg" id="taskActionMsg" role="status"></div>
-      </section>
-
-      <div class="settings-section task-section">
-        <label for="cacheCategory">Generated media cache</label>
-        <select id="cacheCategory">
-          <option value="thumbnail">Thumbnails</option>
-          <option value="preview">Video previews</option>
-          <option value="rendition">Compatible images</option>
-        </select>
-        <div class="settings-msg" id="cacheStats" aria-live="polite"></div>
-        <div class="modal-actions">
-          <button type="button" class="ghost" id="cacheClear">CLEAR</button>
-          <button type="button" id="cacheRebuild">REBUILD</button>
-        </div>
-        <div class="settings-msg" id="cacheMsg" aria-live="polite"></div>
-      </div>
-
-      <section class="settings-section task-section" aria-label="Media diagnostics">
-        <details>
-          <summary>Media diagnostics</summary>
-          <ul class="settings-msg task-list">
-            <li id="taskTools"></li>
-            <li id="taskDecoders"></li>
-            <li id="taskHardware"></li>
-            <li id="taskEngines"></li>
-            <li id="taskLastWork"></li>
-          </ul>
-          <div class="settings-msg" id="taskRecentErrors"></div>
-        </details>
-      </section>
-
-      <div class="settings-section">
-        <label>Security</label>
-        <div id="securityEnvNotice" class="settings-msg" style="display:none" aria-live="polite"></div>
-
-        <label for="trustProxySelect" class="stacked-label">trust proxy</label>
-        <select id="trustProxySelect">
-          <option value="off">Off — direct connections only</option>
-          <option value="on">On — trust any proxy</option>
-          <option value="hops">Hops — trust N proxies</option>
-        </select>
-        <input type="number" aria-label="Trusted proxy hops" id="trustProxyHops" min="1" max="9" step="1" value="1" class="compact-number" style="display:none;">
-
-        <label for="cookieSecureSelect" class="stacked-label">cookie secure</label>
-        <select id="cookieSecureSelect">
-          <option value="auto">Auto — secure when request is HTTPS</option>
-          <option value="true">Always — require HTTPS</option>
-          <option value="false">Never — allow plain HTTP</option>
-        </select>
-
-        <div class="modal-actions">
-          <button type="button" id="saveSecurityBtn">SAVE</button>
-        </div>
-        <div class="settings-msg" id="securityMsg" aria-live="polite"></div>
-      </div>
-
-
-      <div class="modal-version">STASH <span data-app-version></span></div>
-    </div>
-  </div>
-
-  <script src="/common.js?v=jpeg-xr-3"></script>
-  <script src="/tasks.js"></script>
-  <script src="/timeline.js?v=2"></script>
-  <script src="/app.js?v=library-run3"></script>
+  <script src="/common.js?v=2.1"></script>
+  <script src="/ui.js?v=2.1"></script>
+  <script src="/router.js?v=2.1"></script>
+  <script src="/tasks.js?v=2.1"></script>
+  <script src="/timeline.js?v=2.1"></script>
+  <script src="/app.js?v=2.1"></script>
 </body>
 </html>

@@ -1,17 +1,19 @@
 {
   "name": "stash",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Personal game capture gallery with web-based setup",
   "main": "server.js",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "start": "node server.js",
     "check": "node scripts/check.js",
     "doctor": "node scripts/doctor.js",
     "smoke:media": "node scripts/media-smoke.js",
-    "test": "node --test",
+    "test": "node --test \"test/*.test.js\"",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots",
     "verify": "npm run check && npm test"
   },
   "dependencies": {
@@ -20,5 +22,9 @@
     "express-rate-limit": "^8.7.5",
     "express-session": "^1.19.0",
     "helmet": "^8.3.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2"
   }
 }

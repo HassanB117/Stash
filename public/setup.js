@@ -3,6 +3,15 @@
   var folder = '';
   var MIN_PASSWORD_LENGTH = 8;
   var renderProbePromise = null;
+  var setupTokenRequired = false;
+
+  fetch('/api/setup/status').then(function (res) {
+    return res.ok ? res.json() : null;
+  }).then(function (data) {
+    setupTokenRequired = Boolean(data && data.requireSetupToken);
+    var field = document.getElementById('setupTokenField');
+    if (field) field.hidden = !setupTokenRequired;
+  }).catch(function () {});
 
   function goTo(n) {
     document.querySelectorAll('.step-panel').forEach(function (p) { p.classList.remove('active'); });
@@ -26,14 +35,14 @@
     var hardwareSelect = document.getElementById('setupHardwareDevice');
     var hardwareWrap = document.getElementById('setupHardwareDeviceWrap');
 
-    status.textContent = 'CHECKING SERVER CAPABILITIES...';
+    status.textContent = 'Checking server capabilities…';
     renderProbePromise = fetch('/api/setup/render-capabilities', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ setupToken: account.setupToken }),
     }).then(async function (res) {
       var data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'capability probe failed');
+      if (!res.ok) throw new Error(data.error || 'Capability probe failed.');
       if (data.error) throw new Error(data.error);
 
       hardwareSelect.innerHTML = '';
@@ -48,46 +57,50 @@
         hardwareSelect.appendChild(option);
       });
 
-      var platform = data.platform && data.platform.label ? data.platform.label : 'server';
+      var platform = data.platform && data.platform.label ? data.platform.label : 'this server';
       var ffmpeg = data.mediaTools && data.mediaTools.ffmpeg;
       var ffprobe = data.mediaTools && data.mediaTools.ffprobe;
       if (!ffmpeg || !ffmpeg.available) {
         softwareRadio.checked = true;
         hardwareRadio.disabled = true;
         hardwareWrap.hidden = true;
-        hardwareLabel.textContent = '(unavailable)';
-        hardwareDesc.textContent = 'install ffmpeg on the server to enable rendering';
-        softwareDesc.textContent = 'setup can continue; rendering needs ffmpeg on the server PATH';
-        status.textContent = 'MEDIA TOOLS NOT FOUND ON ' + platform.toUpperCase() + ' — SETUP CAN CONTINUE';
+        hardwareLabel.textContent = 'Unavailable';
+        hardwareLabel.className = 'bui-badge';
+        hardwareDesc.textContent = 'Install FFmpeg on the server to enable background rendering.';
+        softwareDesc.textContent = 'Setup can continue; rendering requires FFmpeg on the server PATH.';
+        status.textContent = 'Media tools not found on ' + platform + ' — setup can continue.';
         return;
       }
 
       softwareDesc.textContent = ffprobe && ffprobe.available
-        ? 'available through ffmpeg on ' + platform
-        : 'ffmpeg detected; ffprobe is missing, so some metadata will be unavailable';
+        ? 'Available through FFmpeg on ' + platform + '.'
+        : 'FFmpeg detected; FFprobe is missing, so some metadata will be unavailable.';
       if (data.best) {
         hardwareRadio.disabled = false;
         hardwareRadio.checked = data.recommendedMode === 'hardware';
         if (!hardwareRadio.checked) softwareRadio.checked = true;
         hardwareWrap.hidden = false;
-        hardwareLabel.textContent = '(' + data.best.label + ')';
-        hardwareDesc.textContent = 'recommended and verified with a test encode';
-        status.textContent = 'RECOMMENDED: ' + data.best.label.toUpperCase();
+        hardwareLabel.textContent = data.best.label;
+        hardwareLabel.className = 'bui-badge bui-badge-accent';
+        hardwareDesc.textContent = 'Recommended and verified with a test encode.';
+        status.textContent = 'Recommended: ' + data.best.label + '.';
       } else {
         softwareRadio.checked = true;
         hardwareRadio.disabled = true;
         hardwareWrap.hidden = true;
-        hardwareLabel.textContent = '(unavailable)';
-        hardwareDesc.textContent = 'no usable hardware encoder detected';
-        status.textContent = 'RECOMMENDED: SOFTWARE ON ' + platform.toUpperCase();
+        hardwareLabel.textContent = 'Unavailable';
+        hardwareLabel.className = 'bui-badge';
+        hardwareDesc.textContent = 'No usable hardware encoder detected.';
+        status.textContent = 'Recommended: Software rendering on ' + platform + '.';
       }
     }).catch(function (err) {
       softwareRadio.checked = true;
       hardwareRadio.disabled = true;
       hardwareWrap.hidden = true;
-      hardwareLabel.textContent = '(probe failed)';
-      hardwareDesc.textContent = 'capabilities can be checked later from settings';
-      status.textContent = 'CAPABILITY CHECK FAILED — SETUP CAN CONTINUE WITH SOFTWARE';
+      hardwareLabel.textContent = 'Probe failed';
+      hardwareLabel.className = 'bui-badge';
+      hardwareDesc.textContent = 'Capabilities can be checked later from Settings.';
+      status.textContent = 'Capability check failed — setup can continue with software rendering.';
       console.warn(err);
     });
     return renderProbePromise;
@@ -100,10 +113,11 @@
     var t   = document.getElementById('setupToken').value.trim();
     var err = document.getElementById('error-1');
     err.textContent = '';
-    if (u.length < 2)  { err.textContent = 'username must be at least 2 characters'; return; }
-    if (u.length > 32) { err.textContent = 'username must be at most 32 characters'; return; }
-    if (p.length < MIN_PASSWORD_LENGTH)  { err.textContent = 'password must be at least ' + MIN_PASSWORD_LENGTH + ' characters'; return; }
-    if (p !== c)       { err.textContent = 'passwords do not match'; return; }
+    if (u.length < 2)  { err.textContent = 'Username must be at least 2 characters.'; return; }
+    if (u.length > 32) { err.textContent = 'Username must be at most 32 characters.'; return; }
+    if (p.length < MIN_PASSWORD_LENGTH)  { err.textContent = 'Password must be at least ' + MIN_PASSWORD_LENGTH + ' characters.'; return; }
+    if (p !== c)       { err.textContent = 'Passwords do not match.'; return; }
+    if (setupTokenRequired && !t) { err.textContent = 'Setup token is required.'; return; }
     account = { username: u, password: p, setupToken: t };
     goTo(2);
   });
@@ -111,11 +125,14 @@
   document.getElementById('back-2').addEventListener('click', function () { goTo(1); });
 
   document.getElementById('next-2').addEventListener('click', async function () {
+    var btn    = this;
     var fp     = document.getElementById('folderPath').value.trim();
     var err    = document.getElementById('error-2');
     var status = document.getElementById('folderStatus');
     err.textContent    = '';
-    status.textContent = 'CHECKING PATH...';
+    status.className   = 'bui-inline-status';
+    status.textContent = 'Checking folder path…';
+    btn.disabled = true;
     try {
       var check = await fetch('/api/setup/check-path', {
         method: 'POST',
@@ -123,25 +140,30 @@
         body: JSON.stringify({ path: fp, setupToken: account.setupToken }),
       });
       var cd = await check.json();
-      if (!cd.ok) { status.textContent = ''; err.textContent = cd.error || 'invalid path'; return; }
-      status.textContent = '✓ ' + cd.resolved;
+      if (!cd.ok) { status.textContent = ''; err.textContent = cd.error || 'Invalid folder path.'; return; }
+      status.className = 'bui-inline-status ok';
+      status.textContent = 'Verified: ' + cd.resolved;
       folder = fp;
       goTo(3);
       loadRenderCapabilities();
     } catch {
       status.textContent = '';
-      err.textContent = 'network error';
+      err.textContent = 'Network error — could not reach the server.';
+    } finally {
+      btn.disabled = false;
     }
   });
 
   document.getElementById('back-3').addEventListener('click', function () { goTo(2); });
 
   document.getElementById('next-3').addEventListener('click', async function () {
+    var btn = this;
     var err = document.getElementById('error-3');
     err.textContent = '';
     var picked = document.querySelector('input[name="renderMode"]:checked');
     var mode = picked ? picked.value : 'software';
     var hardwareDevice = document.getElementById('setupHardwareDevice').value || 'auto';
+    btn.disabled = true;
     try {
       var res = await fetch('/api/setup/complete', {
         method: 'POST',
@@ -157,9 +179,11 @@
       });
       var data = await res.json();
       if (res.ok) { goTo(4); }
-      else { err.textContent = data.error || 'setup failed'; }
+      else { err.textContent = data.error || 'Setup failed.'; }
     } catch {
-      err.textContent = 'network error';
+      err.textContent = 'Network error — could not reach the server.';
+    } finally {
+      btn.disabled = false;
     }
   });
 

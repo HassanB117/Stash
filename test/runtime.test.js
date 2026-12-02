@@ -57,9 +57,9 @@ test('unsupported native hosts receive Linux and Docker guidance before state is
   }
 });
 
-test('Node.js 22 is the enforced runtime floor', () => {
-  assert.equal(runtime.assertSupportedNodeVersion('22.0.0'), 22);
-  assert.throws(() => runtime.assertSupportedNodeVersion('20.19.0'), /requires Node\.js 22 or newer/);
+test('Node.js 24 is the enforced runtime floor', () => {
+  assert.equal(runtime.assertSupportedNodeVersion('24.0.0'), 24);
+  assert.throws(() => runtime.assertSupportedNodeVersion('22.23.5'), /requires Node\.js 24 or newer/);
 });
 
 test('Linux hardware candidates retain NVENC, VAAPI, QSV and AMF', () => {

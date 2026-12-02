@@ -1,0 +1,336 @@
+/* ==========================================================================
+ * Stash Design System — Tokens (BoardUI metrics + Obsidian Violet palette)
+ * ========================================================================== */
+
+@layer reset, tokens, base, components, layout, views, utilities;
+
+@layer tokens {
+  :root {
+    color-scheme: light;
+
+    /* ----- Typography ----------------------------------------------------- */
+    --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+    /* BoardUI type ramp (size / line-height / tracking) */
+    --text-display-4: 2rem;             /* 32px */
+    --leading-display-4: 2.75rem;       /* 44px */
+    --text-title-1: 1.5rem;             /* 24px */
+    --leading-title-1: 2rem;            /* 32px */
+    --text-title-2: 1.25rem;            /* 20px */
+    --leading-title-2: 1.625rem;        /* 26px */
+    --text-title-3: 1.125rem;           /* 18px */
+    --leading-title-3: 1.625rem;        /* 26px */
+    --text-headline: 1rem;              /* 16px */
+    --leading-headline: 1.375rem;       /* 22px */
+    --text-body: 0.875rem;              /* 14px */
+    --leading-body: 1.25rem;            /* 20px */
+    --text-body-2: 0.8125rem;           /* 13px */
+    --leading-body-2: 1.125rem;         /* 18px */
+    --text-caption-1: 0.75rem;          /* 12px */
+    --leading-caption-1: 1rem;          /* 16px */
+    --tracking-caption-1: 0.15px;
+    --text-caption-2: 0.6875rem;        /* 11px */
+    --leading-caption-2: 0.9375rem;     /* 15px */
+    --tracking-caption-2: 0.2px;
+
+    --weight-regular: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+
+    /* ----- Spacing (4px base) --------------------------------------------- */
+    --space-0-5: 2px;
+    --space-1: 4px;
+    --space-1-5: 6px;
+    --space-2: 8px;
+    --space-2-5: 10px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 40px;
+
+    --shell-inset: 12px;
+    --page-inset: clamp(16px, 2vw, 30px);
+    --sidebar-width: 216px;
+    --sidebar-rail-width: 60px;
+
+    /* ----- BoardUI radii (1:1 Figma metrics) ------------------------------ */
+    --radius-xs: 4px;                   /* xs button, micro chip */
+    --radius-media: 5px;                /* capture tiles, game covers */
+    --radius-sm: 6px;                   /* segmented thumb, skeleton text */
+    --radius-md: 8px;                   /* sm button, sm tooltip, sidebar item */
+    --radius-2lg: 10px;                 /* md button, input, menu item, toast, segment track */
+    --radius-xl: 12px;                  /* switch card, skeleton rect */
+    --radius-panel: 14px;               /* floating sidebar, compact menu (4px + 10px concentric) */
+    --radius-2xl: 16px;                 /* standard popover/menu */
+    --radius-2-5xl: 20px;               /* large inset panels */
+    --radius-3xl: 24px;                 /* BoardUI modal dialog */
+    --radius-full: 9999px;              /* pills, kbd, switch track, progress */
+
+    /* ----- Motion (BoardUI exact durations & curves) ---------------------- */
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+    --ease-press-release: cubic-bezier(0.4, 0, 0.2, 1);
+    --button-transition-ms: 150ms;
+    --input-transition-ms: 150ms;
+    --duration-fast: 150ms;
+    --duration-base: 200ms;
+    --duration-sidebar: 210ms;
+    --duration-overlay: 300ms;
+
+    /* ----- Z-index layers (BoardUI stack) --------------------------------- */
+    --z-sticky: 20;
+    --z-header: 30;
+    --z-overlay: 100;
+    --z-popover: 110;
+    --z-tooltip: 120;
+    --z-toast: 130;
+
+    /* ----- Obsidian Violet Accent Scale ----------------------------------- */
+    --color-accent-50: #f6f1ff;
+    --color-accent-100: #eee5ff;
+    --color-accent-200: #dac8fe;
+    --color-accent-300: #a78bfa;        /* Accent soft */
+    --color-accent-400: #9255ff;        /* Accent hover */
+    --color-accent-500: #8247ed;        /* Primary accent */
+    --color-accent-600: #6d28d9;        /* Accent deep */
+    --color-accent-700: #5b21b6;
+    --color-accent-800: #451786;
+    --color-accent-900: #311264;
+    --color-accent-950: #210e43;
+
+    /* ----- Semantic Danger / Success / Warning scales --------------------- */
+    --color-danger-50: #fff1f2;
+    --color-danger-100: #ffe4e6;
+    --color-danger-200: #fecdd3;
+    --color-danger-400: #fb7185;
+    --color-danger-500: #e11d48;
+    --color-danger-600: #be123c;
+    --color-danger-700: #9f1239;
+    --color-danger-900: #4c0519;
+
+    --color-success-50: #f0fdf4;
+    --color-success-100: #dcfce7;
+    --color-success-200: #bbf7d0;
+    --color-success-400: #4ade80;
+    --color-success-600: #15803d;
+
+    --color-warning-50: #fffbeb;
+    --color-warning-100: #fef3c7;
+    --color-warning-200: #fde68a;
+    --color-warning-400: #fbbf24;
+    --color-warning-700: #b45309;
+
+    /* ----- Light Theme Surface & Text Roles ------------------------------- */
+    --bg-canvas: #f7f7f9;
+    --bg-surface: #f1f1f4;
+    --bg-elevated: #ffffff;
+    --bg-hover: #e7e7eb;
+    --bg-selected: #e0e0e5;
+    --bg-subtle: #ededf1;
+
+    --border-default: #dcdce2;
+    --border-strong: #c8c8d2;
+    --border-subtle: #e6e6ec;
+
+    --text-primary: #202024;
+    --text-secondary: #575760;
+    --text-tertiary: #666670;
+    --text-on-accent: #fafafa;
+
+    --icon-primary: var(--text-primary);
+    --icon-secondary: var(--text-secondary);
+    --icon-tertiary: var(--text-tertiary);
+
+    /* Accent semantic bindings (Light) */
+    --accent-text: var(--color-accent-700);
+    --accent-fill: var(--color-accent-100);
+    --accent-fill-hover: var(--color-accent-200);
+    --accent-border: var(--color-accent-200);
+    --accent-indicator: var(--color-accent-600);
+    --focus-ring: var(--color-accent-600);
+    --progress-fill: var(--color-accent-600);
+
+    /* Status semantic bindings (Light) */
+    --status-success-fg: var(--color-success-600);
+    --status-success-bg: var(--color-success-100);
+    --status-success-border: var(--color-success-200);
+
+    --status-warning-fg: var(--color-warning-700);
+    --status-warning-bg: var(--color-warning-100);
+    --status-warning-border: var(--color-warning-200);
+
+    --status-danger-fg: var(--color-danger-600);
+    --status-danger-bg: var(--color-danger-100);
+    --status-danger-border: var(--color-danger-200);
+
+    --status-info-fg: var(--color-accent-700);
+    --status-info-bg: var(--color-accent-100);
+    --status-info-border: var(--color-accent-200);
+
+    /* ----- BoardUI Button Tokens (Light) ---------------------------------- */
+    --button-hover-start: color-mix(in srgb, var(--color-accent-400), var(--color-accent-500));
+    --gradient-button-primary: linear-gradient(180deg, var(--color-accent-500) 0%, var(--color-accent-600) 100%);
+    --gradient-button-primary-hover: linear-gradient(180deg, var(--button-hover-start) 0%, var(--color-accent-500) 100%);
+    --gradient-button-primary-active: linear-gradient(180deg, var(--color-accent-600) 0%, var(--color-accent-700) 100%);
+    --gradient-button-primary-disabled: linear-gradient(180deg, #e4e4e9 0%, #dcdce2 100%);
+    --button-primary-disabled-fg: #767680;
+
+    --gradient-button-danger: linear-gradient(180deg, var(--color-danger-500) 0%, var(--color-danger-600) 100%);
+    --gradient-button-danger-hover: linear-gradient(180deg, color-mix(in srgb, var(--color-danger-400) 45%, var(--color-danger-500)) 0%, var(--color-danger-500) 100%);
+    --gradient-button-danger-active: linear-gradient(180deg, var(--color-danger-600) 0%, var(--color-danger-700) 100%);
+    --gradient-button-danger-disabled: linear-gradient(180deg, var(--color-danger-100) 0%, var(--color-danger-200) 100%);
+    --button-danger-disabled-fg: #9f4a5c;
+
+    --button-secondary-bg: var(--bg-elevated);
+    --button-secondary-hover: var(--bg-hover);
+    --button-secondary-active: var(--bg-selected);
+    --button-secondary-border: var(--border-default);
+
+    --button-ghost-bg: transparent;
+    --button-ghost-hover: var(--bg-hover);
+    --button-ghost-active: var(--bg-selected);
+    --button-ghost-fg: var(--text-primary);
+
+    /* ----- Control Surface Tokens (Light) --------------------------------- */
+    --input-bg: var(--bg-elevated);
+    --input-disabled-bg: var(--bg-surface);
+    --input-disabled-fg: #7a7a85;
+    --input-invalid-bg: var(--color-danger-50);
+
+    --segment-track-bg: var(--bg-surface);
+    --segment-thumb-bg: var(--bg-elevated);
+
+    --switch-track-bg: #d4d4dc;
+    --switch-track-hover: #c5c5d0;
+    --switch-track-checked: var(--color-accent-500);
+    --switch-thumb-bg: #ffffff;
+
+    --kbd-bg: var(--bg-selected);
+    --kbd-fg: var(--text-secondary);
+
+    --menu-hover-bg: var(--bg-surface);
+    --skeleton-base: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    --skeleton-sheen: rgb(255 255 255 / 0.55);
+
+    /* Fixed high-contrast media overlay tokens (theme-independent) */
+    --media-stage: #0c0c0e;
+    --media-ink: #fafafa;
+    --media-overlay: rgb(12 12 14 / 0.84);
+    --media-star-active: var(--color-accent-300);
+
+    --scrim-modal: rgb(0 0 0 / 0.70);
+    --scrim-drawer: rgb(0 0 0 / 0.40);
+    --tooltip-caret-shadow: rgb(0 0 0 / 0.06);
+
+    /* ----- BoardUI Shadows (Light, 1:1 Figma recipes) --------------------- */
+    --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 0.05);
+    --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.10);
+    --shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.06), 0 4px 6px -1px rgb(0 0 0 / 0.10);
+    --shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.05), 0 10px 15px -3px rgb(0 0 0 / 0.10);
+    --shadow-xl: 0 10px 10px -5px rgb(0 0 0 / 0.04), 0 20px 25px -5px rgb(0 0 0 / 0.10);
+    --shadow-card: 0 1px 1px 0 rgb(0 0 0 / 0.05);
+    --shadow-dropdown: 0 1px 1px 0 rgb(0 0 0 / 0.04), 0 4px 4px 0 rgb(0 0 0 / 0.02);
+    --shadow-sidebar: 0 1px 0 0 rgb(0 0 0 / 0.0196), 0 1px 12px 0 rgb(0 0 0 / 0.0588), 0 0 1px 0 rgb(0 0 0 / 0.12);
+    --shadow-nav-selected: 0 0 0 1px var(--color-accent-500), inset 0 1px 0 0 rgb(255 255 255 / 0.251);
+  }
+
+  /* ========================================================================
+   * Obsidian Violet Dark Theme (.dark)
+   * ======================================================================== */
+  .dark {
+    color-scheme: dark;
+
+    /* Exact Obsidian Violet Palette */
+    --bg-canvas: #0c0c0e;
+    --bg-surface: #151518;
+    --bg-elevated: #1b1b1f;
+    --bg-hover: #222226;
+    --bg-selected: #29292e;
+    --bg-subtle: #18181c;
+
+    --border-default: #29292e;
+    --border-strong: #3a3a42;
+    --border-subtle: #202026;
+
+    --text-primary: #fafafa;
+    --text-secondary: #a1a1aa;
+    --text-tertiary: #8e8e98;
+    --text-on-accent: #fafafa;
+
+    /* Accent semantic bindings (Dark) */
+    --accent-text: var(--color-accent-300);
+    --accent-fill: color-mix(in srgb, var(--color-accent-500) 16%, var(--bg-elevated));
+    --accent-fill-hover: color-mix(in srgb, var(--color-accent-500) 24%, var(--bg-elevated));
+    --accent-border: color-mix(in srgb, var(--color-accent-400) 32%, var(--border-default));
+    --accent-indicator: var(--color-accent-400);
+    --focus-ring: var(--color-accent-300);
+    --progress-fill: var(--color-accent-400);
+
+    /* Status semantic bindings (Dark) */
+    --status-success-fg: var(--color-success-400);
+    --status-success-bg: rgb(34 197 94 / 0.14);
+    --status-success-border: rgb(74 222 128 / 0.28);
+
+    --status-warning-fg: var(--color-warning-400);
+    --status-warning-bg: rgb(245 158 11 / 0.14);
+    --status-warning-border: rgb(251 191 36 / 0.28);
+
+    --status-danger-fg: var(--color-danger-400);
+    --status-danger-bg: rgb(244 63 94 / 0.14);
+    --status-danger-border: rgb(251 113 133 / 0.30);
+
+    --status-info-fg: var(--color-accent-300);
+    --status-info-bg: color-mix(in srgb, var(--color-accent-500) 16%, var(--bg-elevated));
+    --status-info-border: color-mix(in srgb, var(--color-accent-300) 30%, transparent);
+
+    /* BoardUI Button Tokens (Dark) */
+    --gradient-button-primary-disabled: linear-gradient(180deg, #27272d 0%, #202026 100%);
+    --button-primary-disabled-fg: #767680;
+    --gradient-button-danger-disabled: linear-gradient(180deg, #3c1620 0%, #2d1118 100%);
+    --button-danger-disabled-fg: #9c6270;
+
+    --button-secondary-bg: var(--bg-elevated);
+    --button-secondary-hover: var(--bg-hover);
+    --button-secondary-active: var(--bg-selected);
+    --button-secondary-border: var(--border-default);
+
+    /* Control Surface Tokens (Dark) */
+    --input-bg: var(--bg-elevated);
+    --input-disabled-bg: #121215;
+    --input-disabled-fg: #6b6b76;
+    --input-invalid-bg: rgb(244 63 94 / 0.08);
+
+    --segment-track-bg: var(--bg-surface);
+    --segment-thumb-bg: var(--bg-elevated);
+
+    --switch-track-bg: #2e2e36;
+    --switch-track-hover: #3a3a44;
+    --switch-track-checked: var(--color-accent-500);
+    --switch-thumb-bg: #fafafa;
+
+    --kbd-bg: var(--bg-selected);
+    --kbd-fg: var(--text-secondary);
+
+    --menu-hover-bg: var(--bg-hover);
+    --skeleton-base: color-mix(in srgb, var(--text-primary) 7%, transparent);
+    --skeleton-sheen: rgb(255 255 255 / 0.08);
+
+    --tooltip-caret-shadow: rgb(0 0 0 / 0.24);
+
+    /* BoardUI Shadows (Dark, 1:1 Figma recipes) */
+    --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 0.16);
+    --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.18);
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.12), 0 1px 3px 0 rgb(0 0 0 / 0.16);
+    --shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.12), 0 4px 6px -1px rgb(0 0 0 / 0.18);
+    --shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.10), 0 10px 15px -3px rgb(0 0 0 / 0.18);
+    --shadow-xl: 0 10px 10px -5px rgb(0 0 0 / 0.08), 0 20px 25px -5px rgb(0 0 0 / 0.20);
+    --shadow-card: 0 1px 1px 0 rgb(0 0 0 / 0.14);
+    --shadow-dropdown: 0 1px 1px 0 rgb(0 0 0 / 0.14), 0 4px 4px 0 rgb(0 0 0 / 0.10);
+    --shadow-sidebar: 0 1px 0 0 rgb(0 0 0 / 0.10), 0 1px 12px 0 rgb(0 0 0 / 0.16), 0 0 1px 0 rgb(0 0 0 / 0.42);
+  }
+}

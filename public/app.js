@@ -24,7 +24,167 @@
   let platformFilter = 'All';
   let gameMeta = {};
   let capturesVersion = '';
+  let lastCacheRevision = null;
   let refreshInFlight = null;
+  const pendingThumbs = new Set();
+  const pendingSidebarThumbs = new Set();
+
+  // Intentional single-active video hover controller (200 ms dwell, zero sweep fetches)
+  const HOVER_INTENT_MS = 200;
+  let hoverSeq = 0;
+  let activeHover = null;
+
+  function canHoverPreview() {
+    if (typeof window.matchMedia !== 'function') return false;
+    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  }
+
+  function destroyHoverVideo(video) {
+    if (!video) return;
+    try {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    } catch {}
+    video.remove();
+  }
+
+  function stopHoverPreview() {
+    hoverSeq++;
+    if (!activeHover) return;
+    clearTimeout(activeHover.timer);
+    destroyHoverVideo(activeHover.video);
+    activeHover = null;
+  }
+
+  function startHoverVideo(tile, previewUrl, token) {
+    if (token !== hoverSeq || !tile.isConnected || !activeHover || activeHover.token !== token) return;
+    const opener = tile.querySelector('.tile-open');
+    if (!opener) return;
+    const video = document.createElement('video');
+    video.className = 'tile-hover-video';
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.setAttribute('aria-hidden', 'true');
+    activeHover.video = video;
+    opener.appendChild(video);
+
+    const revealFrame = () => {
+      if (token !== hoverSeq) { destroyHoverVideo(video); return; }
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        video.requestVideoFrameCallback(() => {
+          if (token === hoverSeq) video.classList.add('is-ready');
+          else destroyHoverVideo(video);
+        });
+      } else {
+        requestAnimationFrame(() => {
+          if (token === hoverSeq) video.classList.add('is-ready');
+          else destroyHoverVideo(video);
+        });
+      }
+    };
+
+    video.addEventListener('loadeddata', () => {
+      if (token !== hoverSeq) { destroyHoverVideo(video); return; }
+      const p = video.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => { if (token === hoverSeq) stopHoverPreview(); });
+      }
+    }, { once: true });
+
+    video.addEventListener('playing', revealFrame, { once: true });
+    video.addEventListener('error', () => {
+      if (token === hoverSeq) stopHoverPreview();
+      else destroyHoverVideo(video);
+    }, { once: true });
+
+    video.src = previewUrl;
+    video.load();
+  }
+
+  function scheduleHoverPreview(tile, previewUrl) {
+    if (!canHoverPreview()) return;
+    stopHoverPreview();
+    const token = hoverSeq;
+    const timer = setTimeout(() => startHoverVideo(tile, previewUrl, token), HOVER_INTENT_MS);
+    activeHover = { token, tile, timer, video: null };
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopHoverPreview();
+  });
+
+  function thumbUrlFor(relPath, revision, width, cacheRev) {
+    return '/thumb/' + encodeURIComponent(relPath) + '?w=' + width + '&v=' + encodeURIComponent(revision) +
+      (cacheRev ? '&r=' + encodeURIComponent(cacheRev) : '');
+  }
+
+  function tileSizesAttr() {
+    const density = document.documentElement.dataset.density || 'comfortable';
+    if (density === 'compact') return '(max-width: 759px) 32vw, 180px';
+    if (density === 'large') return '(max-width: 759px) 92vw, 380px';
+    return '(max-width: 759px) 48vw, 280px';
+  }
+
+  function applyThumbSources(img, relPath, revision, cacheRev) {
+    const url320 = thumbUrlFor(relPath, revision, 320, cacheRev);
+    const url640 = thumbUrlFor(relPath, revision, 640, cacheRev);
+    img.sizes = tileSizesAttr();
+    img.srcset = url320 + ' 320w, ' + url640 + ' 640w';
+    img.src = url640;
+  }
+
+  function retryPendingThumbs(cacheRev) {
+    if (!cacheRev) return;
+    if (pendingSidebarThumbs.size) {
+      for (const art of [...pendingSidebarThumbs]) {
+        if (!art.isConnected) { pendingSidebarThumbs.delete(art); continue; }
+        if (art.dataset.retryRev === String(cacheRev)) continue;
+        art.dataset.retryRev = String(cacheRev);
+        art.src = thumbUrlFor(art.dataset.thumbPath, art.dataset.thumbRev, 320, cacheRev);
+      }
+    }
+    if (!pendingThumbs.size) return;
+    const vh = window.innerHeight || 900;
+    for (const tile of [...pendingThumbs]) {
+      if (!tile.isConnected) {
+        pendingThumbs.delete(tile);
+        continue;
+      }
+      const rect = tile.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.bottom < -240 || rect.top > vh + 240) continue;
+      const img = tile.querySelector('img.tile-thumb');
+      if (!img) { pendingThumbs.delete(tile); continue; }
+      if (img.dataset.retryRev === String(cacheRev)) continue;
+      img.dataset.retryRev = String(cacheRev);
+      applyThumbSources(img, img.dataset.thumbPath, img.dataset.thumbRev, cacheRev);
+    }
+  }
+
+  let pendingScrollTimer = 0;
+  function onGalleryScrollForPending() {
+    if (!pendingThumbs.size || !lastCacheRevision || pendingScrollTimer) return;
+    pendingScrollTimer = requestAnimationFrame(() => {
+      pendingScrollTimer = 0;
+      retryPendingThumbs(lastCacheRevision);
+    });
+  }
+  ['recentScroll', 'drilldownScroll', 'starredGrid'].forEach(id => {
+    $(id)?.addEventListener('scroll', onGalleryScrollForPending, { passive: true });
+  });
+
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => {
+      const nextSizes = tileSizesAttr();
+      document.querySelectorAll('img.tile-thumb').forEach(img => {
+        if (img.sizes !== nextSizes) img.sizes = nextSizes;
+      });
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-density'] });
+  }
 
   // Lazily fetch duration for video tile badges when they scroll into view
   var durObserver = typeof IntersectionObserver !== 'undefined' && new IntersectionObserver(function (entries) {
@@ -62,40 +222,215 @@
   const lbContent       = $('lbContent');
   const lbMeta          = $('lbMeta');
   const shareModal      = $('shareModal');
-  const settingsModal   = $('settingsModal');
   const shareUrlEl      = $('shareUrl');
   const recentMoreBtn   = $('recentMoreBtn');
   const recentShownCount = $('recentShownCount');
   const refreshBtn      = $('refreshBtn');
   const syncStatus      = $('syncStatus');
 
-  // ── Tab switching ──────────────────────────────────────────────────────
-  var tabRecent    = $('tabRecent');
-  var tabGames     = $('tabGames');
-  var tabStarred   = $('tabStarred');
-  var panelRecent  = $('panelRecent');
-  var panelGames   = $('panelGames');
-  var panelStarred = $('panelStarred');
+  // ── Route navigation & state preservation ──────────────────────────────
+  const router         = window.StashRouter;
+  const tabRecent      = $('tabRecent');
+  const tabGames       = $('tabGames');
+  const tabStarred     = $('tabStarred');
+  const tasksLink      = $('tasksLink');
+  const settingsLink   = $('settingsBtn');
+  const panelRecent    = $('panelRecent');
+  const panelGames     = $('panelGames');
+  const panelStarred   = $('panelStarred');
+  const panelSettings  = $('panelSettings');
+  const panelTasks     = $('panelTasks');
+  const panelNotFound  = $('panelNotFound');
+  const breadcrumbNav  = $('breadcrumbNav');
+  const scrollPositions = new Map();
+  let activeRoute = null;
+  let libraryLoaded = false;
+  let renderCapsLoaded = false;
 
-  function setTab(name) {
-    for (const [key, tab, panel] of [['recent', tabRecent, panelRecent], ['games', tabGames, panelGames], ['starred', tabStarred, panelStarred]]) {
-      const active = name === key;
-      if (active) tab.setAttribute('aria-current', 'page');
-      else tab.removeAttribute('aria-current');
-      panel.classList.toggle('active', active);
-      panel.hidden = !active;
-    }
-    $('activeSection').textContent = name[0].toUpperCase() + name.slice(1);
-    $('recentSearch').parentElement.hidden = name !== 'recent';
-    for (const link of $('recentGameLinks').children) link.removeAttribute('aria-current');
-    if (name === 'games') showLibrary();
-    else currentDrillGame = null;
-    if (name === 'starred') renderStarredGrid();
+  const ROUTE_PANELS = [
+    ['recent', panelRecent],
+    ['games', panelGames],
+    ['game', panelGames],
+    ['starred', panelStarred],
+    ['settings', panelSettings],
+    ['tasks', panelTasks],
+    ['not-found', panelNotFound],
+  ];
+
+  function scrollerForRoute(route) {
+    if (!route) return null;
+    if (route.name === 'recent') return $('recentScroll');
+    if (route.name === 'games') return $('gamesGrid');
+    if (route.name === 'game') return $('drilldownScroll');
+    if (route.name === 'starred') return $('starredGrid');
+    if (route.name === 'settings') return $('settingsScroll');
+    if (route.name === 'tasks') return $('tasksScroll');
+    return null;
   }
 
-  tabRecent.addEventListener('click', function () { setTab('recent'); });
-  tabGames.addEventListener('click', function () { setTab('games'); });
-  tabStarred.addEventListener('click', function () { setTab('starred'); });
+  function renderBreadcrumbs(parts) {
+    if (!breadcrumbNav) return;
+    const frag = document.createDocumentFragment();
+    parts.forEach((part, index) => {
+      if (index > 0) {
+        const sep = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        sep.setAttribute('class', 'ui-icon breadcrumb-sep');
+        sep.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', '/assets/library-icons.svg#ChevronRight');
+        sep.appendChild(use);
+        frag.appendChild(sep);
+      }
+      const isLast = index === parts.length - 1;
+      if (!isLast && part.href) {
+        const a = document.createElement('a');
+        a.className = 'breadcrumb-link';
+        a.href = part.href;
+        a.textContent = part.label;
+        frag.appendChild(a);
+      } else if (isLast) {
+        const strong = document.createElement('strong');
+        strong.className = 'breadcrumb-current';
+        strong.id = 'activeSection';
+        strong.textContent = part.label;
+        frag.appendChild(strong);
+      } else {
+        const span = document.createElement('span');
+        span.textContent = part.label;
+        frag.appendChild(span);
+      }
+    });
+    breadcrumbNav.replaceChildren(frag);
+  }
+
+  function syncNavHighlight(route) {
+    const navPairs = [
+      [tabRecent, route.name === 'recent'],
+      [tabGames, route.name === 'games'],
+      [tabStarred, route.name === 'starred'],
+      [tasksLink, route.name === 'tasks'],
+      [settingsLink, route.name === 'settings'],
+    ];
+    for (const [el, active] of navPairs) {
+      if (!el) continue;
+      if (active) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
+    }
+    let matchedRecentGame = false;
+    for (const link of $('recentGameLinks').children) {
+      const match = route.name === 'game' && link.dataset.game === route.gameId;
+      if (match) {
+        link.setAttribute('aria-current', 'page');
+        matchedRecentGame = true;
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    }
+    if (route.name === 'game' && !matchedRecentGame && tabGames) {
+      tabGames.setAttribute('aria-current', 'page');
+    }
+  }
+
+  function syncSettingsRoute(category) {
+    const catMeta = router.CATEGORY_MAP.get(category) || router.SETTINGS_CATEGORIES[0];
+    for (const link of $('settingsRouteNav').querySelectorAll('.settings-nav-link')) {
+      if (link.dataset.category === catMeta.id) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    for (const pane of panelSettings.querySelectorAll('[data-settings-category]')) {
+      pane.hidden = pane.dataset.settingsCategory !== catMeta.id;
+    }
+    ['folderMsg', 'passMsg', 'renderMsg', 'siteUrlMsg', 'captureTimezoneMsg', 'securityMsg', 'groupingMsg', 'settingsWorkersMsg'].forEach(id => {
+      const el = $(id);
+      if (el) {
+        el.textContent = '';
+        el.className = 'bui-inline-status';
+      }
+    });
+    const restartBanner = $('securityRestartBanner');
+    if (restartBanner) restartBanner.hidden = true;
+    if (catMeta.id === 'appearance') {
+      requestAnimationFrame(() => window.StashShell?.syncAppearanceControls?.());
+    }
+    if ((catMeta.id === 'rendering' || catMeta.id === 'about') && !renderCapsLoaded) {
+      loadRenderCapabilities();
+    }
+  }
+
+  function closeActiveOverlaysForNavigation() {
+    stopHoverPreview();
+    if (dateModal.classList.contains('open')) closeDateEditor();
+    if (shareModal.classList.contains('open')) closeDialog(shareModal, false);
+    if (lightbox.classList.contains('open')) closeLightbox();
+    window.StashShell?.closeDrawer?.();
+    window.StashUI?.hideTooltip?.();
+  }
+
+  function handleRoute(route, prevRoute, { source } = {}) {
+    if (prevRoute && prevRoute.key !== route.key) {
+      const prevScroller = scrollerForRoute(prevRoute);
+      if (prevScroller) scrollPositions.set(prevRoute.key, prevScroller.scrollTop);
+      closeActiveOverlaysForNavigation();
+    }
+
+    activeRoute = route;
+
+    const activePanel = ROUTE_PANELS.find(([name]) => name === route.name)?.[1] || panelNotFound;
+    for (const panel of [panelRecent, panelGames, panelStarred, panelSettings, panelTasks, panelNotFound]) {
+      const isCurrent = panel === activePanel;
+      panel.classList.toggle('active', isCurrent);
+      panel.hidden = !isCurrent;
+    }
+
+    syncNavHighlight(route);
+    const searchWrap = $('recentSearchWrap') || $('recentSearch').parentElement;
+    if (searchWrap) searchWrap.hidden = route.name !== 'recent';
+
+    if (route.name === 'recent') {
+      currentDrillGame = null;
+      document.title = 'Recent · Stash';
+      renderBreadcrumbs([{ label: 'Library', href: '/recent' }, { label: 'Recent' }]);
+      requestAnimationFrame(() => window.StashUI?.syncSegmentedThumb?.($('mediaFilter')));
+    } else if (route.name === 'games') {
+      showLibrary();
+      document.title = 'Games · Stash';
+      renderBreadcrumbs([{ label: 'Library', href: '/recent' }, { label: 'Games' }]);
+    } else if (route.name === 'game') {
+      const resetScroll = source === 'push' && prevRoute?.key !== route.key;
+      showGameRoute(route.gameId, { focus: source !== 'pop', resetScroll });
+    } else if (route.name === 'starred') {
+      currentDrillGame = null;
+      document.title = 'Starred · Stash';
+      renderBreadcrumbs([{ label: 'Library', href: '/recent' }, { label: 'Starred' }]);
+      renderStarredGrid();
+    } else if (route.name === 'settings') {
+      currentDrillGame = null;
+      const catMeta = route.categoryMeta || router.SETTINGS_CATEGORIES[0];
+      document.title = `Settings · ${catMeta.label} · Stash`;
+      renderBreadcrumbs([{ label: 'Settings', href: '/settings/appearance' }, { label: catMeta.label }]);
+      syncSettingsRoute(catMeta.id);
+    } else if (route.name === 'tasks') {
+      currentDrillGame = null;
+      document.title = 'Background Tasks · Stash';
+      renderBreadcrumbs([{ label: 'System' }, { label: 'Background tasks' }]);
+    } else {
+      currentDrillGame = null;
+      document.title = 'Page not found · Stash';
+      renderBreadcrumbs([{ label: 'Not found' }]);
+    }
+
+    window.StashTasks?.setRoute(route);
+
+    const nextScroller = scrollerForRoute(route);
+    if (nextScroller) {
+      const shouldRestore = source === 'pop' || (route.name !== 'game' && scrollPositions.has(route.key));
+      const savedTop = shouldRestore ? (scrollPositions.get(route.key) || 0) : 0;
+      requestAnimationFrame(() => {
+        nextScroller.scrollTop = savedTop;
+      });
+    }
+  }
+
   if (recentMoreBtn) {
     recentMoreBtn.addEventListener('click', function () { loadRecentNextPage(); });
   }
@@ -105,6 +440,11 @@
   var gameDrilldown = $('gameDrilldown');
   var drilldownGrid = $('drilldownGrid');
   const drilldownMore = $('drilldownMoreBtn');
+  const gameLoading   = $('gameLoading');
+  const gameMissing   = $('gameMissing');
+  const gameMissingTitle = $('gameMissingTitle');
+  const gameMissingDesc  = $('gameMissingDesc');
+  const gameMissingRetry = $('gameMissingRetry');
 
   drilldownMore.addEventListener('click', () => {
     const start = drilldownShown;
@@ -112,44 +452,80 @@
     drilldownGrid.querySelector(`[data-index="${start}"] .tile-open`)?.focus();
   });
 
+  gameMissingRetry?.addEventListener('click', () => {
+    if (initialized) refreshLibrary(true);
+    else initialize();
+  });
+
   function showLibrary() {
-    tabGames.setAttribute('aria-current', 'page');
-    for (const link of $('recentGameLinks').children) link.removeAttribute('aria-current');
     gamesLibrary.hidden = false;
     gameDrilldown.hidden = true;
     currentDrillGame = null;
   }
 
-  function showDrilldown(game, focus = true) {
-    const limit = game === currentDrillGame ? Math.max(GAME_PAGE_SIZE, drilldownShown) : GAME_PAGE_SIZE;
-    currentDrillGame = game;
-    for (const link of $('recentGameLinks').children) {
-      if (link.dataset.game === game) {
-        link.setAttribute('aria-current', 'page');
-        tabGames.removeAttribute('aria-current');
-      } else link.removeAttribute('aria-current');
-    }
+  function showGameRoute(game, { focus = true, resetScroll = false } = {}) {
     gamesLibrary.hidden = true;
     gameDrilldown.hidden = false;
-    var dn = (gameMeta[game] && gameMeta[game].displayName) || game;
+    const dn = (gameMeta[game] && gameMeta[game].displayName) || parsePlatform(game).displayName || game;
     $('drilldownTitle').textContent = dn;
-    drilldownItems = gameItems(game);
+    document.title = `${dn} · Stash`;
+    renderBreadcrumbs([
+      { label: 'Library', href: '/recent' },
+      { label: 'Games', href: '/games' },
+      { label: dn },
+    ]);
+
+    if (!libraryLoaded) {
+      currentDrillGame = game;
+      $('drilldownCount').textContent = '';
+      gameLoading.hidden = false;
+      gameMissing.hidden = true;
+      drilldownGrid.hidden = true;
+      drilldownMore.hidden = true;
+      $('drilldownShownCount').textContent = '';
+      return;
+    }
+
+    const items = gameItems(game);
+    gameLoading.hidden = true;
+    if (!items.length) {
+      currentDrillGame = game;
+      $('drilldownCount').textContent = '';
+      drilldownGrid.hidden = true;
+      drilldownMore.hidden = true;
+      $('drilldownShownCount').textContent = '';
+      gameMissing.hidden = false;
+      if (libraryHealth !== 'healthy') {
+        gameMissingTitle.textContent = 'Couldn’t load this game';
+        gameMissingDesc.textContent = 'The capture library is currently unavailable. Check storage or try again.';
+        gameMissingRetry.hidden = false;
+      } else {
+        gameMissingTitle.textContent = 'Game not found';
+        gameMissingDesc.textContent = `“${dn}” does not exist in your capture library or has no remaining captures.`;
+        gameMissingRetry.hidden = true;
+      }
+      return;
+    }
+
+    const limit = game === currentDrillGame ? Math.max(GAME_PAGE_SIZE, drilldownShown) : GAME_PAGE_SIZE;
+    currentDrillGame = game;
+    gameMissing.hidden = true;
+    drilldownGrid.hidden = false;
+    drilldownItems = items;
     $('drilldownCount').textContent = drilldownItems.length + (drilldownItems.length === 1 ? ' capture' : ' captures');
     renderDrilldownPage(0, limit);
-    if (focus) {
-      $('drilldownScroll').scrollTop = 0;
-      $('backToGames').focus({ preventScroll: true });
-    }
+    if (resetScroll) $('drilldownScroll').scrollTop = 0;
+    if (focus) $('backToGames').focus({ preventScroll: true });
   }
 
-  $('backToGames').addEventListener('click', () => {
-    const game = currentDrillGame;
-    showLibrary();
-    const cover = [...$('gamesGrid').children].find(button => button.dataset.libraryKey === game);
-    (cover || $('gamesSearch')).focus();
-  });
-
   // ── Config & captures ─────────────────────────────────────────────────
+  function updateSiteUrlPreview(raw) {
+    const preview = $('siteUrlPreview');
+    if (!preview) return;
+    const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+    preview.textContent = (trimmed || window.location.origin) + '/s/<token>';
+  }
+
   async function loadConfig() {
     const res = await fetch('/api/config');
     if (res.status === 401) { window.location.href = '/login'; return; }
@@ -158,7 +534,9 @@
     siteUrl = cfg.siteUrl || '';
     $('folderInput').value = cfg.capturesPath;
     $('siteUrlInput').value = cfg.siteUrl || '';
-    $('groupCaptures').checked = cfg.groupCaptures !== false;
+    updateSiteUrlPreview(siteUrl);
+    const groupSwitch = $('groupCapturesSwitch');
+    if (groupSwitch) groupSwitch.setAttribute('aria-checked', String(cfg.groupCaptures !== false));
     captureTimezone = cfg.captureTimezone || '';
     $('captureTimezone').value = captureTimezone;
     populateSecuritySection(cfg);
@@ -167,18 +545,24 @@
   function populateSecuritySection(cfg) {
     const tpSel = $('trustProxySelect');
     const tpHops = $('trustProxyHops');
+    const tpHopsWrap = $('trustProxyHopsWrap');
     const csSel = $('cookieSecureSelect');
     const notice = $('securityEnvNotice');
+    const noticeText = $('securityEnvNoticeText');
     const saveBtn = $('saveSecurityBtn');
+    const tpBadge = $('trustProxyEnvBadge');
+    const csBadge = $('cookieSecureEnvBadge');
+    const tpShell = $('trustProxyShell');
+    const csShell = $('cookieSecureShell');
     if (!tpSel || !csSel) return;
 
     const tpEnv = !!cfg.trustProxyManagedByEnv;
     const csEnv = !!cfg.cookieSecureManagedByEnv;
 
     const tp = cfg.trustProxy;
-    if (tp === true) { tpSel.value = 'on'; tpHops.style.display = 'none'; }
-    else if (Number.isInteger(tp) && tp >= 1) { tpSel.value = 'hops'; tpHops.value = tp; tpHops.style.display = ''; }
-    else { tpSel.value = 'off'; tpHops.style.display = 'none'; }
+    if (tp === true) { tpSel.value = 'on'; if (tpHopsWrap) tpHopsWrap.hidden = true; }
+    else if (Number.isInteger(tp) && tp >= 1) { tpSel.value = 'hops'; tpHops.value = tp; if (tpHopsWrap) tpHopsWrap.hidden = false; }
+    else { tpSel.value = 'off'; if (tpHopsWrap) tpHopsWrap.hidden = true; }
 
     const cs = cfg.cookieSecure;
     csSel.value = cs === true ? 'true' : cs === false ? 'false' : 'auto';
@@ -186,17 +570,22 @@
     tpSel.disabled = tpEnv;
     tpHops.disabled = tpEnv;
     csSel.disabled = csEnv;
+    if (tpShell) tpShell.classList.toggle('is-disabled', tpEnv);
+    if (csShell) csShell.classList.toggle('is-disabled', csEnv);
+    if (tpBadge) tpBadge.hidden = !tpEnv;
+    if (csBadge) csBadge.hidden = !csEnv;
     saveBtn.disabled = tpEnv && csEnv;
 
     const managed = [];
     if (tpEnv) managed.push('TRUST_PROXY');
     if (csEnv) managed.push('SESSION_COOKIE_SECURE');
-    if (managed.length) {
-      notice.textContent = '⚠ managed by env: ' + managed.join(', ');
-      notice.className = 'settings-msg bad';
-      notice.style.display = '';
-    } else {
-      notice.style.display = 'none';
+    if (notice && noticeText) {
+      if (managed.length) {
+        noticeText.textContent = 'Managed by environment variables: ' + managed.join(', ') + '. Unset them in Docker or your shell to edit here.';
+        notice.hidden = false;
+      } else {
+        notice.hidden = true;
+      }
     }
   }
 
@@ -273,24 +662,33 @@
     for (const item of items) {
       if (seen.has(item.game)) continue;
       seen.add(item.game);
-      const link = document.createElement('button');
+      const link = document.createElement('a');
       link.className = 'sidebar-item';
       link.dataset.game = item.game;
-      link.type = 'button';
+      link.href = router.gamePath(item.game);
       const art = document.createElement('img');
       art.alt = '';
-      art.src = '/thumb/' + encodeURIComponent(item.path) + '?v=' + encodeURIComponent(item.sourceRevision);
+      art.dataset.thumbPath = item.path;
+      art.dataset.thumbRev = item.sourceRevision;
+      art.addEventListener('error', () => { art.hidden = true; pendingSidebarThumbs.add(art); });
+      art.addEventListener('load', () => { art.hidden = false; pendingSidebarThumbs.delete(art); });
+      art.src = thumbUrlFor(item.path, item.sourceRevision, 320);
       const label = document.createElement('span');
       label.textContent = gameMeta[item.game].displayName;
+      link.dataset.navLabel = label.textContent;
+      link.setAttribute('aria-label', label.textContent);
       link.append(art, label);
-      link.title = label.textContent;
-      link.addEventListener('click', () => { setTab('games'); showDrilldown(item.game); });
+      if (activeRoute?.name === 'game' && activeRoute.gameId === item.game) {
+        link.setAttribute('aria-current', 'page');
+      }
       fragment.append(link);
       if (seen.size === 4) break;
     }
     const focused = links.contains(document.activeElement) ? document.activeElement.dataset.game : null;
     links.replaceChildren(fragment);
     $('recentGames').hidden = !seen.size;
+    window.StashShell?.syncRailTooltips?.();
+    if (activeRoute) syncNavHighlight(activeRoute);
     if (focused) Array.from(links.children).find(link => link.dataset.game === focused)?.focus({ preventScroll: true });
   }
 
@@ -300,18 +698,23 @@
   }
 
   function syncActivePanelsAfterReload() {
-    if (panelStarred.classList.contains('active')) renderStarredGrid();
-    if (currentDrillGame && allCaptures[currentDrillGame]?.length) showDrilldown(currentDrillGame, false);
-    else if (currentDrillGame && libraryHealth === 'healthy') showLibrary();
+    if (activeRoute?.name === 'starred') renderStarredGrid();
+    if (activeRoute?.name === 'game') {
+      showGameRoute(activeRoute.gameId, { focus: false, resetScroll: false });
+      syncNavHighlight(activeRoute);
+    }
   }
 
   function visibleLibrary() {
-    if (panelRecent.classList.contains('active')) return grid;
-    if (panelStarred.classList.contains('active')) return $('starredGrid');
-    return currentDrillGame ? drilldownGrid : $('gamesGrid');
+    if (activeRoute?.name === 'recent') return grid;
+    if (activeRoute?.name === 'starred') return $('starredGrid');
+    if (activeRoute?.name === 'game') return drilldownGrid;
+    if (activeRoute?.name === 'games') return $('gamesGrid');
+    return null;
   }
 
   function libraryScroller(container) {
+    if (!container) return document.scrollingElement;
     for (let element = container; element && element !== document.body; element = element.parentElement) {
       if (element.scrollHeight > element.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)) return element;
     }
@@ -319,6 +722,7 @@
   }
 
   function savedLibraryPosition(container) {
+    if (!container) return null;
     const tiles = [...container.querySelectorAll('[data-library-key]')];
     const scroller = libraryScroller(container);
     const top = Math.max(0, document.querySelector('header').getBoundingClientRect().bottom, scroller.getBoundingClientRect().top);
@@ -332,7 +736,9 @@
   }
 
   function restoreLibraryPosition(position) {
+    if (!position) return;
     const container = visibleLibrary();
+    if (!container) return;
     const tiles = [...container.querySelectorAll('[data-library-key]')];
     const find = key => key && tiles.find(tile => tile.dataset.libraryKey === key);
     const anchor = find(position.key);
@@ -346,9 +752,12 @@
   function updateRefreshButton() {
     const busy = !!refreshInFlight || recentLoading;
     if (refreshBtn) {
+      const tip = busy ? 'Refreshing captures' : 'Refresh captures';
       refreshBtn.disabled = busy;
       refreshBtn.setAttribute('aria-busy', String(busy));
-      refreshBtn.title = busy ? 'Refreshing captures' : 'Refresh captures';
+      refreshBtn.setAttribute('aria-label', tip);
+      refreshBtn.setAttribute('data-tooltip', tip);
+      refreshBtn.removeAttribute('title');
     }
     const label = busy ? 'SYNCING' : libraryHealth === 'healthy' ? 'LIVE' : libraryHealth === 'partial' ? 'PARTIAL' : 'OFFLINE';
     if (syncStatus && syncStatus.textContent !== label) syncStatus.textContent = label;
@@ -366,7 +775,19 @@
         const previousHealth = libraryHealth;
         updateLibraryHealth(res.headers.get('X-Library-Health') || 'healthy', res.headers.get('X-Library-Stale') === 'true');
         const revision = res.headers.get('X-Capture-Revision');
-        if (!force && previousHealth === libraryHealth && revision === capturesVersion && recentItems.length >= Math.min(recentWindow, recentTotal)) return;
+        const headerCacheRev = Number(res.headers.get('X-Cache-Revision'));
+        if (Number.isInteger(headerCacheRev) && headerCacheRev >= 0) {
+          if (lastCacheRevision === null) lastCacheRevision = headerCacheRev;
+          else if (headerCacheRev > lastCacheRevision) {
+            lastCacheRevision = headerCacheRev;
+            retryPendingThumbs(lastCacheRevision);
+          }
+        }
+        libraryLoaded = true;
+        if (!force && previousHealth === libraryHealth && revision === capturesVersion && recentItems.length >= Math.min(recentWindow, recentTotal)) {
+          syncActivePanelsAfterReload();
+          return;
+        }
         allCaptures = games;
         capturesVersion = revision;
         gameMeta = Object.fromEntries(Object.keys(games).map(game => [game, parsePlatform(game)]));
@@ -383,8 +804,10 @@
         syncLightboxQueue();
         restoreLibraryPosition(position);
       } catch {
+        libraryLoaded = true;
         updateLibraryHealth('connection');
         if (!recentItems.length) renderRecentGrid();
+        syncActivePanelsAfterReload();
       }
     })().finally(function () {
       refreshInFlight = null;
@@ -398,6 +821,7 @@
     if (!el) return;
     var wasOpen = el.classList.contains('open');
     if (!wasOpen) el._returnFocus = document.activeElement;
+    el.inert = false;
     el.classList.add('open');
     el.setAttribute('aria-hidden', 'false');
     if (wasOpen) return;
@@ -411,6 +835,7 @@
     if (!el) return;
     el.classList.remove('open');
     el.setAttribute('aria-hidden', 'true');
+    el.inert = true;
     if (restoreFocus === false) return;
     var target = el._returnFocus;
     if (target && document.contains(target) && typeof target.focus === 'function') {
@@ -424,10 +849,15 @@
     });
   }
 
-  function renderEmptyState(title, copy) {
-    return '<div class="empty-state">' +
-      '<div class="empty-title">' + escapeHtml(title) + '</div>' +
-      '<div class="empty-copy">' + escapeHtml(copy) + '</div>' +
+  function renderEmptyState(title, copy, { icon = 'Images', actionLabel = '', actionHref = '' } = {}) {
+    const actionHtml = actionLabel && actionHref
+      ? '<div class="bui-empty-actions"><a class="bui-btn bui-btn-primary bui-btn-sm" href="' + escapeHtml(actionHref) + '"><span class="bui-btn-label">' + escapeHtml(actionLabel) + '</span></a></div>'
+      : '';
+    return '<div class="bui-empty-state" role="status">' +
+      '<span class="bui-empty-icon"><svg class="bui-icon bui-icon-lg" aria-hidden="true"><use href="/assets/library-icons.svg#' + escapeHtml(icon) + '"></use></svg></span>' +
+      '<h2 class="bui-empty-title">' + escapeHtml(title) + '</h2>' +
+      '<p class="bui-empty-desc">' + escapeHtml(copy) + '</p>' +
+      actionHtml +
     '</div>';
   }
 
@@ -493,7 +923,9 @@
     recentShownCount.textContent = more ? recentItems.length + ' of ' + recentTotal + ' captures loaded' : '';
     recentMoreBtn.hidden = !more;
     recentMoreBtn.disabled = recentLoading;
-    recentMoreBtn.textContent = recentLoading ? 'Loading…' : 'Load more';
+    const label = recentMoreBtn.querySelector('.bui-btn-label');
+    if (label) label.textContent = recentLoading ? 'Loading…' : 'Load more';
+    else recentMoreBtn.textContent = recentLoading ? 'Loading…' : 'Load more';
   }
 
   // ── Starred grid ──────────────────────────────────────────────────────
@@ -510,7 +942,9 @@
 
   function renderStarredGrid() {
     const items = starredItems();
-    renderCollection($('starredGrid'), items, 'No starred captures yet', 'Star a capture to see it here.');
+    renderCollection($('starredGrid'), items, 'No starred captures yet', 'Star your favorite screenshots and clips to collect them here.', {
+      emptyOptions: { icon: 'Star', actionLabel: 'Browse Recent', actionHref: '/recent' },
+    });
   }
 
   function gameItems(game) {
@@ -527,7 +961,7 @@
       drilldownShown + ' of ' + drilldownItems.length + ' captures loaded';
   }
 
-  function renderCollection(container, items, title, message, { start = 0, end = items.length, sections = new Map() } = {}) {
+  function renderCollection(container, items, title, message, { start = 0, end = items.length, sections = new Map(), emptyOptions = {} } = {}) {
     const focusedPath = container.contains(document.activeElement) && document.activeElement.closest('[data-library-key]')?.dataset.libraryKey;
     const oldIndex = document.activeElement.closest('[data-index]')?.dataset.index;
     const focusStar = document.activeElement.classList.contains('tile-star');
@@ -557,7 +991,7 @@
       const count = sectionGrid.childElementCount;
       section.querySelector('.day-heading span').textContent = count + (count === 1 ? ' capture' : ' captures');
     }
-    if (!items.length) container.innerHTML = renderEmptyState(title, message);
+    if (!items.length) container.innerHTML = renderEmptyState(title, message, emptyOptions);
     attachTileEvents(container, items, added);
     if (!start && focusedPath) {
       const tiles = [...container.querySelectorAll('[data-library-key]')];
@@ -572,28 +1006,29 @@
   }
 
   function renderTileHTML(item, i) {
-    var fileUrl    = '/files/'   + encodeURIComponent(item.path);
-    var thumbUrl   = '/thumb/'   + encodeURIComponent(item.path) + '?v=' + item.sourceRevision;
-    var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=' + item.sourceRevision;
+    var thumb320   = thumbUrlFor(item.path, item.sourceRevision, 320);
+    var thumb640   = thumbUrlFor(item.path, item.sourceRevision, 640);
+    var previewUrl = '/preview/' + encodeURIComponent(item.path) + '?v=' + encodeURIComponent(item.sourceRevision);
     var starred    = isStarred(item);
     const gameLabel = gameMeta[item.game]?.displayName || parsePlatform(item.game).displayName;
     var safeName    = escapeHtml(item.name);
     var safePath    = escapeHtml(item.path);
+    var safeRev     = escapeHtml(item.sourceRevision);
     var ariaLabel   = escapeHtml('Open ' + item.name + ' from ' + gameLabel);
-    var jpegXr     = /\.jxr$/i.test(item.path);
+    var eager       = i < 8;
     const badge = item.type === 'video'
-      ? '<span class="duration" data-dur-badge data-dur-path="' + safePath + '" data-dur-revision="' + item.sourceRevision + '">' +
+      ? '<span class="duration" data-dur-badge data-dur-path="' + safePath + '" data-dur-revision="' + safeRev + '">' +
         libraryIcon('Clapperboard') + '<span class="badge-text">Video</span></span>' : '';
-    const image = item.type === 'video'
-      ? '<video poster="' + thumbUrl + '" muted loop preload="none" playsinline data-src="' + previewUrl + '"></video>'
-      : '<img src="' + thumbUrl + '" alt="" loading="lazy" ' +
-        (jpegXr ? 'data-jxr-thumb' : 'data-fallback="' + fileUrl + '"') + '>';
-    return '<article class="capture-tile" data-index="' + i + '" data-library-key="' + safePath + '">' +
+    const image = '<img class="tile-thumb" src="' + thumb640 + '" srcset="' + thumb320 + ' 320w, ' + thumb640 + ' 640w" sizes="' + escapeHtml(tileSizesAttr()) +
+      '" alt="" loading="' + (eager ? 'eager' : 'lazy') + '" fetchpriority="' + (eager ? 'high' : 'auto') +
+      '" decoding="async" data-thumb-path="' + safePath + '" data-thumb-rev="' + safeRev + '">';
+    return '<article class="capture-tile" data-index="' + i + '" data-library-key="' + safePath + '"' +
+      (item.type === 'video' ? ' data-preview-url="' + escapeHtml(previewUrl) + '"' : '') + '>' +
       '<button type="button" class="tile-open" aria-label="' + ariaLabel + '">' + image + '</button>' +
-      '<span class="tile-fallback" hidden>Preview unavailable</span>' +
+      '<span class="tile-fallback" hidden>' + libraryIcon('ImageOff') + '<span>Preview unavailable</span></span>' +
       '<span class="tile-caption" aria-hidden="true"><span>' + escapeHtml(gameLabel) + '</span></span>' + badge +
-      '<button type="button" class="tile-star" data-path="' + safePath + '" data-group="' + escapeHtml(item.groupId || '') +
-      '" aria-pressed="' + starred + '" aria-label="Star ' + safeName + '">' + libraryIcon('Star') + '</button></article>';
+      '<button type="button" class="tile-star' + (starred ? ' is-starred' : '') + '" data-path="' + safePath + '" data-group="' + escapeHtml(item.groupId || '') +
+      '" aria-pressed="' + starred + '" aria-label="' + (starred ? 'Unstar ' : 'Star ') + safeName + '">' + libraryIcon('Star') + '</button></article>';
   }
 
   function attachTileEvents(container, items, tiles = container.querySelectorAll('.tile, .capture-tile')) {
@@ -609,52 +1044,46 @@
         toggleFavorite(item);
       });
 
-      const jxrThumb = tile.querySelector('[data-jxr-thumb]');
-      if (jxrThumb) {
+      const img = tile.querySelector('img.tile-thumb');
+      const placeholder = tile.querySelector('.tile-fallback');
+      if (img && placeholder) {
         const showPlaceholder = () => {
-          jxrThumb.hidden = true;
-          tile.querySelector('.jpeg-xr-placeholder, .tile-fallback').hidden = false;
+          img.hidden = true;
+          placeholder.hidden = false;
+          pendingThumbs.add(tile);
         };
-        jxrThumb.addEventListener('error', showPlaceholder, { once: true });
-        if (jxrThumb.complete && jxrThumb.naturalWidth === 0) showPlaceholder();
+        const showImage = () => {
+          img.hidden = false;
+          placeholder.hidden = true;
+          pendingThumbs.delete(tile);
+        };
+        img.addEventListener('error', showPlaceholder);
+        img.addEventListener('load', showImage);
+        if (img.complete) {
+          if (img.naturalWidth === 0) showPlaceholder();
+          else showImage();
+        }
       }
-      var img = tile.querySelector('img[data-fallback]');
-      if (img) {
-        img.addEventListener('error', function () {
-          if (this.hasAttribute('data-fallback')) {
-            const fallback = this.dataset.fallback;
-            this.removeAttribute('data-fallback');
-            this.src = fallback;
-          } else {
-            const placeholder = tile.querySelector('.tile-fallback');
-            if (placeholder) { this.hidden = true; placeholder.hidden = false; }
-          }
+
+      if (item.type === 'video' && tile.dataset.previewUrl) {
+        const previewUrl = tile.dataset.previewUrl;
+        tile.addEventListener('pointerenter', function (e) {
+          if (e.pointerType === 'touch') return;
+          scheduleHoverPreview(tile, previewUrl);
+        });
+        tile.addEventListener('pointerleave', function () {
+          if (activeHover && activeHover.tile === tile) stopHoverPreview();
+        });
+        tile.addEventListener('pointercancel', function () {
+          if (activeHover && activeHover.tile === tile) stopHoverPreview();
         });
       }
 
-      if (item.type === 'video') {
-        var video = tile.querySelector('video');
-        tile.addEventListener('mouseenter', function () {
-          tile._hovered = true;
-          if (video && !video.src) {
-            video.src = video.dataset.src || '';
-            video.load();
-            video.addEventListener('canplay', function () {
-              if (tile._hovered) video.play().catch(function () {});
-            }, { once: true });
-          } else if (video) {
-            video.play().catch(function () {});
-          }
-        });
-        tile.addEventListener('mouseleave', function () {
-          tile._hovered = false;
-          if (!video) return;
-          video.pause();
-          try { video.currentTime = 0; } catch (e) {}
-        });
-      }
       const opener = tile.querySelector('.tile-open') || tile;
-      opener.addEventListener('click', () => openLightbox(item, container === grid ? timeline.items() : items, idx, container.id, opener));
+      opener.addEventListener('click', () => {
+        stopHoverPreview();
+        openLightbox(item, container === grid ? timeline.items() : items, idx, container.id, opener);
+      });
       const badge = durObserver && tile.querySelector('[data-dur-badge]');
       if (badge) durObserver.observe(badge);
     });
@@ -678,6 +1107,8 @@
       document.querySelectorAll('.tile-star').forEach(function (btn) {
         if (btn.dataset.path === filePath && btn.dataset.group === (item.groupId || '')) {
           btn.setAttribute('aria-pressed', String(data.starred));
+          btn.classList.toggle('is-starred', data.starred);
+          btn.setAttribute('aria-label', (data.starred ? 'Unstar ' : 'Star ') + item.name);
         }
       });
       if (currentItem && currentItem.path === filePath && currentItem.groupId === item.groupId) {
@@ -737,7 +1168,7 @@
       gamesCountEl.textContent = games.length + (games.length === 1 ? ' game' : ' games');
     }
     if (games.length === 0) {
-      gamesGridEl.innerHTML = renderEmptyState('NO GAMES FOUND', 'Try a different search or platform filter.');
+      gamesGridEl.innerHTML = renderEmptyState('No games found', 'Try a different search or platform filter.', { icon: 'Gamepad2' });
       return;
     }
     games = [...games].sort((a, b) => compareCaptureDates(allCaptures[a][0], allCaptures[b][0]));
@@ -746,20 +1177,18 @@
       var items   = allCaptures[game] || [];
       var count   = items.length;
       const art = items.find(item => item.type === 'image') || items[0];
-      const src = art && '/thumb/' + encodeURIComponent(art.path) + '?v=' + encodeURIComponent(art.sourceRevision);
+      const src320 = art && thumbUrlFor(art.path, art.sourceRevision, 320);
+      const src640 = art && thumbUrlFor(art.path, art.sourceRevision, 640);
       const platform = gameMeta[game]?.platform;
-      return '<button type="button" class="game-cover" data-library-key="' + escapeHtml(game) + '">' +
-        '<span class="cover-art">' + libraryIcon('Gamepad2') + (src ? '<img loading="lazy" alt="" src="' + escapeHtml(src) + '">' : '') + '</span>' +
+      return '<a class="game-cover" href="' + escapeHtml(router.gamePath(game)) + '" data-library-key="' + escapeHtml(game) + '">' +
+        '<span class="cover-art">' + libraryIcon('Gamepad2') +
+        (art ? '<img loading="lazy" decoding="async" alt="" src="' + escapeHtml(src320) + '" srcset="' + escapeHtml(src320 + ' 320w, ' + src640 + ' 640w') + '" sizes="(max-width: 759px) 46vw, 320px">' : '') +
+        '</span>' +
         '<strong>' + escapeHtml(displayName) + '</strong><small>' + count + (count === 1 ? ' capture' : ' captures') +
-        (platform ? ' · ' + escapeHtml(platform) : '') + '</small></button>';
+        (platform ? ' · ' + escapeHtml(platform) : '') + '</small></a>';
     }).join('');
     gamesGridEl.querySelectorAll('img').forEach(img => img.addEventListener('error', () => img.hidden = true));
   }
-
-  gamesGridEl.addEventListener('click', event => {
-    const cover = event.target.closest('.game-cover');
-    if (cover) showDrilldown(cover.dataset.libraryKey);
-  });
 
   // ── Lightbox ──────────────────────────────────────────────────────────
   function updateNavArrows() {
@@ -785,6 +1214,8 @@
     lightboxIndex = (idx !== undefined) ? idx : -1;
 
     const variant = $('lbVariant');
+    const variantWrap = $('lbVariantWrap');
+    if (variantWrap) variantWrap.hidden = !item.groupId;
     variant.hidden = !item.groupId;
     variant.value = 'png';
     showVariant(item.variants?.png || item);
@@ -801,10 +1232,14 @@
     var displayGame = parsedGame.displayName || item.game;
     var platform = parsedGame.platform || item.platform || '';
     $('lbGame').textContent = displayGame;
-    $('lbPlatform').textContent = platform.toUpperCase();
+    $('lbPlatform').textContent = platform;
     $('lbPlatform').hidden = !platform;
     $('lbPlatformSep').hidden = !platform;
-    $('lbDate').textContent = formatDate(item.capturedAt ?? item.mtime, true);
+    const formattedDate = formatDate(item.capturedAt ?? item.mtime, true);
+    const lbDate = $('lbDate');
+    lbDate.innerHTML = '<svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Calendar"></use></svg><span>' +
+      escapeHtml(formattedDate) + '</span>';
+    lbDate.setAttribute('aria-label', formattedDate + ', inspect or edit capture date');
 
     var starred = isStarred(item);
     $('lbStar').setAttribute('aria-pressed', String(starred));
@@ -827,6 +1262,8 @@
     const selection = Object.entries(item.variants || {}).find(([, file]) => file.path === currentVariant.path);
     currentItem = item;
     currentVariant = selection?.[1] || item;
+    const variantWrap = $('lbVariantWrap');
+    if (variantWrap) variantWrap.hidden = !item.groupId;
     $('lbVariant').hidden = !item.groupId;
     if (selection) $('lbVariant').value = selection[0];
     $('lbDownload').hidden = false;
@@ -986,7 +1423,7 @@
     const context = { path: item.path };
     dateEditor = context;
     $('dateOriginal').textContent = item.name;
-    $('dateMsg').textContent = 'Loading capture date…';
+    setInlineStatus('dateMsg', 'Loading capture date…', '');
     $('dateHint').textContent = '';
     $('dateInput').value = '';
     ['dateDetected', 'dateModified', 'dateEvidence'].forEach(id => { $(id).textContent = '—'; });
@@ -999,10 +1436,10 @@
       if (dateEditor !== context) return;
       context.details = details;
       describeDate(details);
-      $('dateMsg').textContent = '';
+      setInlineStatus('dateMsg', '', '');
       $('dateInput').focus();
     } catch {
-      if (dateEditor === context) $('dateMsg').textContent = 'Capture date unavailable.';
+      if (dateEditor === context) setInlineStatus('dateMsg', 'Capture date unavailable.', 'bad');
     }
   }
 
@@ -1026,12 +1463,14 @@
       if (dateEditor === context) {
         context.details = details;
         describeDate(details);
-        $('dateMsg').textContent = value === null ? 'Detected capture date restored.' : 'Capture date saved.';
+        const msg = value === null ? 'Detected capture date restored.' : 'Capture date saved.';
+        setInlineStatus('dateMsg', msg, 'ok');
+        window.StashUI?.toast?.({ variant: 'success', title: msg });
       }
       if (refreshInFlight) await refreshInFlight;
       await refreshLibrary(false);
     } catch (err) {
-      if (dateEditor === context) $('dateMsg').textContent = err.message;
+      if (dateEditor === context) setInlineStatus('dateMsg', err.message, 'bad');
     } finally {
       context.saving = false;
       if (dateEditor === context) {
@@ -1043,6 +1482,7 @@
 
   $('lbDate').addEventListener('click', openDateEditor);
   $('dateClose').addEventListener('click', closeDateEditor);
+  $('dateCloseIcon')?.addEventListener('click', closeDateEditor);
   dateModal.addEventListener('click', event => { if (event.target === dateModal) closeDateEditor(); });
   $('dateForm').addEventListener('submit', event => { event.preventDefault(); saveDate($('dateInput').value); });
   $('dateReset').addEventListener('click', () => saveDate(null));
@@ -1062,9 +1502,9 @@
   document.addEventListener('keydown', function (e) {
     if ($('navDrawer').open) return;
     const dialog = shareModal.classList.contains('open') ? shareModal : dateModal.classList.contains('open') ? dateModal :
-      settingsModal.classList.contains('open') ? settingsModal : lightbox.classList.contains('open') ? lightbox : null;
+      lightbox.classList.contains('open') ? lightbox : null;
     if (e.key === 'Tab' && dialog) {
-      const focusable = [...dialog.querySelectorAll('input, button, select, summary, a[href]')]
+      const focusable = [...dialog.querySelectorAll('input, button, select, summary, a[href], [role="slider"]')]
         .filter(element => !element.disabled && element.getClientRects().length);
       const edge = e.shiftKey ? focusable[0] : focusable.at(-1);
       if (edge && (document.activeElement === edge || !dialog.contains(document.activeElement))) {
@@ -1076,19 +1516,19 @@
     if (e.key === 'Escape') {
       if (dateModal.classList.contains('open'))          closeDateEditor();
       else if (shareModal.classList.contains('open'))    closeDialog(shareModal);
-      else if (settingsModal.classList.contains('open')) closeDialog(settingsModal);
       else if (lightbox.classList.contains('open') && $('lbTechnical').open) {
         $('lbTechnical').open = false;
         $('lbTechnical').querySelector('summary').focus();
       }
       else if (lightbox.classList.contains('open'))      closeLightbox();
-      else if (currentDrillGame)                         showLibrary();
+      else if (activeRoute?.name === 'game')             router.navigate('/games');
       return;
     }
     // ←/→ always navigate items; j/l seek video ±5s; space/k play-pause; m mute; f fullscreen
     if (!lightbox.classList.contains('open') || shareModal.classList.contains('open') || dateModal.classList.contains('open')) return;
     var activeTag = document.activeElement && document.activeElement.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || activeTag === 'SUMMARY') return;
+    if (document.activeElement && document.activeElement.getAttribute('role') === 'slider') return;
     var vid = lbContent.querySelector('.vplayer-video');
     if (e.key === 'ArrowLeft')  { e.preventDefault(); navigateLightbox(-1); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); navigateLightbox(+1); return; }
@@ -1123,34 +1563,65 @@
         body: JSON.stringify({ filePath }),
       });
       var data = await res.json();
-      if (!res.ok) { alert(data.error || 'failed'); return; }
+      if (!res.ok) {
+        window.StashUI?.toast?.({ variant: 'danger', title: 'Could not create share link', description: data.error || 'Request failed.' });
+        return;
+      }
       shareUrlEl.value = data.url.startsWith('http') ? data.url : window.location.origin + data.url;
+      const openLink = $('shareOpenLink');
+      if (openLink) openLink.href = shareUrlEl.value;
       openDialog(shareModal, shareUrlEl);
-    } catch { alert('share failed'); }
+    } catch {
+      window.StashUI?.toast?.({ variant: 'danger', title: 'Share failed', description: 'Could not reach the server.' });
+    }
   });
 
   $('copyBtn').addEventListener('click', function () {
+    const btn = this;
     shareUrlEl.select();
     navigator.clipboard.writeText(shareUrlEl.value).then(function () {
-      $('copyBtn').textContent = '✓ COPIED';
-      setTimeout(function () { $('copyBtn').textContent = '⊕ COPY'; }, 1500);
+      const use = btn.querySelector('use');
+      const label = btn.querySelector('.bui-btn-label');
+      if (use) use.setAttribute('href', '/assets/library-icons.svg#Check');
+      if (label) label.textContent = 'Copied';
+      window.StashUI?.toast?.({ variant: 'success', title: 'Share link copied to clipboard' });
+      setTimeout(function () {
+        if (use) use.setAttribute('href', '/assets/library-icons.svg#Copy');
+        if (label) label.textContent = 'Copy link';
+      }, 1800);
+    }).catch(function () {
+      window.StashUI?.toast?.({ variant: 'warning', title: 'Copy unavailable', description: 'Select and copy the link manually.' });
     });
   });
 
   $('shareClose').addEventListener('click', function () { closeDialog(shareModal); });
+  $('shareCloseIcon')?.addEventListener('click', function () { closeDialog(shareModal); });
   shareModal.addEventListener('click', function (e) { if (e.target === shareModal) closeDialog(shareModal); });
 
   // ── Settings ───────────────────────────────────────────────────────────
+  function setInlineStatus(id, text, tone) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'bui-inline-status' + (tone ? ' ' + tone : '');
+  }
+
   async function loadRenderCapabilities() {
     var hardwareLabel = $('hardwareLabel');
     var hardwareDesc  = $('hardwareDesc');
     var hardwareSelect = $('hardwareDeviceSelect');
+    var aboutPlatform = $('aboutPlatform');
     try {
       var res = await fetch('/api/render-capabilities');
       if (!res.ok) throw new Error('bad response');
       var data = await res.json();
       var hardwareRadio = document.querySelector('input[name="settingsRenderMode"][value="hardware"]');
       var softwareRadio = document.querySelector('input[name="settingsRenderMode"][value="software"]');
+      if (aboutPlatform && data.platform) {
+        const parts = [data.platform.label || data.platform.id || 'Linux'];
+        if (data.platform.arch) parts.push(data.platform.arch);
+        aboutPlatform.textContent = parts.join(' · ') + (data.platform.release ? ' (' + data.platform.release + ')' : '');
+      }
       hardwareSelect.innerHTML = '';
       var autoOption = document.createElement('option');
       autoOption.value = 'auto';
@@ -1163,55 +1634,32 @@
         hardwareSelect.appendChild(option);
       });
       if (data.best) {
-        hardwareLabel.textContent = '(' + data.best.label + ')';
-        hardwareDesc.textContent  = 'detected: ' + data.best.name;
+        hardwareLabel.textContent = data.best.label;
+        hardwareLabel.className = 'bui-badge bui-badge-accent';
+        hardwareDesc.textContent  = 'Detected ' + data.best.name + '. Uses qualified Linux GPU encoding with automatic software fallback.';
         hardwareRadio.disabled = false;
         hardwareSelect.disabled = false;
       } else {
-        hardwareLabel.textContent = '(unavailable)';
+        hardwareLabel.textContent = 'Unavailable';
+        hardwareLabel.className = 'bui-badge';
         var ffmpeg = data.mediaTools && data.mediaTools.ffmpeg;
         hardwareDesc.textContent  = ffmpeg && !ffmpeg.available
-          ? (ffmpeg.error || 'ffmpeg is not available on the server PATH')
-          : 'no hardware encoder detected on ' + ((data.platform && data.platform.label) || 'this server');
+          ? (ffmpeg.error || 'FFmpeg is not available on the server PATH.')
+          : 'No hardware encoder detected on ' + ((data.platform && data.platform.label) || 'this server') + '.';
         hardwareRadio.disabled = true;
         hardwareSelect.disabled = true;
       }
+      hardwareSelect.closest('.bui-input-shell')?.classList.toggle('is-disabled', hardwareSelect.disabled);
       hardwareSelect.value = data.hardwareDevice || 'auto';
       if (hardwareSelect.value !== (data.hardwareDevice || 'auto')) hardwareSelect.value = 'auto';
       var current = data.current === 'hardware' && !hardwareRadio.disabled ? 'hardware' : 'software';
       (current === 'hardware' ? hardwareRadio : softwareRadio).checked = true;
+      renderCapsLoaded = true;
     } catch {
-      $('renderMsg').textContent = '✗ could not load render capabilities';
-      $('renderMsg').className = 'settings-msg bad';
+      if (aboutPlatform) aboutPlatform.textContent = 'Unavailable';
+      setInlineStatus('renderMsg', 'Could not load render capabilities.', 'bad');
     }
   }
-
-  function systemView(tasks) {
-    settingsModal.dataset.view = tasks ? 'tasks' : 'settings';
-    $('settingsModalTitle').textContent = tasks ? 'Background tasks' : 'Settings';
-    $('settingsView').setAttribute('aria-pressed', String(!tasks));
-    $('tasksView').setAttribute('aria-pressed', String(tasks));
-    settingsModal.querySelector('.modal-card').scrollTop = 0;
-  }
-  $('settingsView').addEventListener('click', () => systemView(false));
-  $('tasksView').addEventListener('click', () => systemView(true));
-
-  function openSettings(tasks = false) {
-    systemView(tasks);
-    $('folderMsg').textContent = '';
-    $('passMsg').textContent = '';
-    $('renderMsg').textContent = '';
-    $('currentPass').value = '';
-    $('newPass').value = '';
-    openDialog(settingsModal, tasks ? $('backgroundTasksTitle') : $('folderInput'));
-
-    settingsModal.dispatchEvent(new Event('stash:settings-open'));
-    loadRenderCapabilities();
-  }
-  $('settingsBtn').addEventListener('click', () => openSettings());
-  $('tasksLink').addEventListener('click', () => openSettings(true));
-  $('settingsClose').addEventListener('click', function () { closeDialog(settingsModal); });
-  settingsModal.addEventListener('click', function (e) { if (e.target === settingsModal) closeDialog(settingsModal); });
 
   if (refreshBtn) {
     refreshBtn.addEventListener('click', function () {
@@ -1220,29 +1668,35 @@
     });
   }
 
-  $('groupCaptures').addEventListener('change', async function () {
-    const enabled = this.checked;
-    this.disabled = true;
-    const message = $('groupingMsg');
-    message.textContent = '';
+  $('groupCapturesSwitch')?.addEventListener('bui:change', async function (event) {
+    const sw = this;
+    const enabled = !!event.detail?.checked;
+    sw.disabled = true;
+    setInlineStatus('groupingMsg', '', '');
     try {
       const res = await fetch('/api/config/grouping', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
       });
-      if (!res.ok) throw new Error('Could not save grouping');
+      if (!res.ok) throw new Error('Could not save grouping.');
       if (refreshInFlight) await refreshInFlight;
       await refreshLibrary(true);
+      window.StashUI?.toast?.({
+        variant: 'success',
+        title: enabled ? 'Capture grouping enabled' : 'Capture grouping disabled',
+      });
     } catch {
-      this.checked = !enabled;
-      message.textContent = 'Could not update capture grouping.';
-    } finally { this.disabled = false; }
+      sw.setAttribute('aria-checked', String(!enabled));
+      setInlineStatus('groupingMsg', 'Could not update capture grouping.', 'bad');
+      window.StashUI?.toast?.({ variant: 'danger', title: 'Could not update capture grouping' });
+    } finally { sw.disabled = false; }
   });
 
-  $('saveCaptureTimezone').addEventListener('click', async function () {
+  $('timezoneForm')?.addEventListener('submit', async function (event) {
+    event.preventDefault();
     const input = $('captureTimezone');
-    const msg = $('captureTimezoneMsg');
-    this.disabled = true;
-    msg.textContent = '';
+    const btn = $('saveCaptureTimezone');
+    btn.disabled = true;
+    setInlineStatus('captureTimezoneMsg', '', '');
     try {
       const response = await fetch('/api/config/capture-timezone', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zone: input.value }),
@@ -1253,15 +1707,20 @@
       input.value = captureTimezone;
       if (refreshInFlight) await refreshInFlight;
       await refreshLibrary(true);
-      msg.textContent = 'Capture timezone saved.';
-    } catch (err) { msg.textContent = err.message; }
-    finally { this.disabled = false; }
+      const summary = captureTimezone ? 'Capture timezone saved (' + captureTimezone + ').' : 'Capture timezone cleared.';
+      setInlineStatus('captureTimezoneMsg', summary, 'ok');
+      window.StashUI?.toast?.({ variant: 'success', title: 'Capture timezone updated', description: captureTimezone || 'Cleared' });
+    } catch (err) {
+      setInlineStatus('captureTimezoneMsg', err.message, 'bad');
+    } finally { btn.disabled = false; }
   });
 
-  $('saveFolderBtn').addEventListener('click', async function () {
+  $('folderForm')?.addEventListener('submit', async function (event) {
+    event.preventDefault();
     var newPath = $('folderInput').value.trim();
-    var msg = $('folderMsg');
-    msg.textContent = '';
+    var btn = $('saveFolderBtn');
+    btn.disabled = true;
+    setInlineStatus('folderMsg', '', '');
     try {
       var res = await fetch('/api/config/path', {
         method: 'POST',
@@ -1270,27 +1729,31 @@
       });
       var data = await res.json();
       if (res.ok) {
-        msg.textContent = '✓ PATH UPDATED';
-        msg.className = 'settings-msg ok';
+        setInlineStatus('folderMsg', 'Capture folder updated.', 'ok');
+        window.StashUI?.toast?.({ variant: 'success', title: 'Capture folder updated', description: newPath });
         await Promise.all([loadConfig(), loadFavorites()]);
         if (refreshInFlight) await refreshInFlight;
         recentWindow = 0;
         recentItems = [];
         await refreshLibrary(true);
       } else {
-        msg.textContent = '✗ ' + (data.error || 'failed');
-        msg.className = 'settings-msg bad';
+        setInlineStatus('folderMsg', data.error || 'Could not update capture folder.', 'bad');
       }
     } catch {
-      msg.textContent = '✗ NETWORK ERROR';
-      msg.className = 'settings-msg bad';
-    }
+      setInlineStatus('folderMsg', 'Network error — could not reach the server.', 'bad');
+    } finally { btn.disabled = false; }
   });
 
-  $('saveSiteUrlBtn').addEventListener('click', async function () {
+  $('siteUrlInput')?.addEventListener('input', function () {
+    updateSiteUrlPreview(this.value);
+  });
+
+  $('siteUrlForm')?.addEventListener('submit', async function (event) {
+    event.preventDefault();
     var newUrl = $('siteUrlInput').value.trim();
-    var msg = $('siteUrlMsg');
-    msg.textContent = '';
+    var btn = $('saveSiteUrlBtn');
+    btn.disabled = true;
+    setInlineStatus('siteUrlMsg', '', '');
     try {
       var res = await fetch('/api/config/url', {
         method: 'POST',
@@ -1301,24 +1764,26 @@
       if (res.ok) {
         siteUrl = data.siteUrl || '';
         $('siteUrlInput').value = siteUrl;
-        msg.textContent = siteUrl ? '✓ SITE URL UPDATED' : '✓ SITE URL CLEARED';
-        msg.className = 'settings-msg ok';
+        updateSiteUrlPreview(siteUrl);
+        const msgText = siteUrl ? 'Public share URL saved.' : 'Public share URL cleared.';
+        setInlineStatus('siteUrlMsg', msgText, 'ok');
+        window.StashUI?.toast?.({ variant: 'success', title: msgText });
       } else {
-        msg.textContent = '✗ ' + (data.error || 'failed');
-        msg.className = 'settings-msg bad';
+        setInlineStatus('siteUrlMsg', data.error || 'Could not save public share URL.', 'bad');
       }
     } catch {
-      msg.textContent = '✗ NETWORK ERROR';
-      msg.className = 'settings-msg bad';
-    }
+      setInlineStatus('siteUrlMsg', 'Network error — could not reach the server.', 'bad');
+    } finally { btn.disabled = false; }
   });
 
-  $('saveRenderBtn').addEventListener('click', async function () {
+  $('renderForm')?.addEventListener('submit', async function (event) {
+    event.preventDefault();
     var picked = document.querySelector('input[name="settingsRenderMode"]:checked');
     var mode = picked ? picked.value : 'software';
     var hardwareDevice = $('hardwareDeviceSelect').value || 'auto';
-    var msg = $('renderMsg');
-    msg.textContent = '';
+    var btn = $('saveRenderBtn');
+    btn.disabled = true;
+    setInlineStatus('renderMsg', '', '');
     try {
       var res = await fetch('/api/config/render-mode', {
         method: 'POST',
@@ -1327,23 +1792,25 @@
       });
       var data = await res.json();
       if (res.ok) {
-        msg.textContent = '✓ RENDER MODE: ' + data.mode.toUpperCase();
-        msg.className = 'settings-msg ok';
+        renderCapsLoaded = false;
+        const label = data.mode === 'hardware' ? 'hardware acceleration' : 'software rendering';
+        setInlineStatus('renderMsg', 'Rendering engine updated to ' + label + '.', 'ok');
+        window.StashUI?.toast?.({ variant: 'success', title: 'Rendering engine saved', description: 'Active mode: ' + label });
       } else {
-        msg.textContent = '✗ ' + (data.error || 'failed');
-        msg.className = 'settings-msg bad';
+        setInlineStatus('renderMsg', data.error || 'Could not save rendering settings.', 'bad');
       }
     } catch {
-      msg.textContent = '✗ NETWORK ERROR';
-      msg.className = 'settings-msg bad';
-    }
+      setInlineStatus('renderMsg', 'Network error — could not reach the server.', 'bad');
+    } finally { btn.disabled = false; }
   });
 
-  $('savePassBtn').addEventListener('click', async function () {
+  $('passwordForm')?.addEventListener('submit', async function (event) {
+    event.preventDefault();
     var cur = $('currentPass').value;
     var nw  = $('newPass').value;
-    var msg = $('passMsg');
-    msg.textContent = '';
+    var btn = $('savePassBtn');
+    btn.disabled = true;
+    setInlineStatus('passMsg', '', '');
     try {
       var res = await fetch('/api/config/password', {
         method: 'POST',
@@ -1352,27 +1819,29 @@
       });
       var data = await res.json();
       if (res.ok) {
-        msg.textContent = '✓ PASSWORD UPDATED';
-        msg.className = 'settings-msg ok';
+        setInlineStatus('passMsg', 'Password updated.', 'ok');
+        window.StashUI?.toast?.({ variant: 'success', title: 'Password updated' });
         $('currentPass').value = '';
         $('newPass').value = '';
       } else {
-        msg.textContent = '✗ ' + (data.error || 'failed');
-        msg.className = 'settings-msg bad';
+        setInlineStatus('passMsg', data.error || 'Could not update password.', 'bad');
       }
     } catch {
-      msg.textContent = '✗ NETWORK ERROR';
-      msg.className = 'settings-msg bad';
-    }
+      setInlineStatus('passMsg', 'Network error — could not reach the server.', 'bad');
+    } finally { btn.disabled = false; }
   });
 
-  $('trustProxySelect').addEventListener('change', function () {
-    $('trustProxyHops').style.display = this.value === 'hops' ? '' : 'none';
+  $('trustProxySelect')?.addEventListener('change', function () {
+    const wrap = $('trustProxyHopsWrap');
+    if (wrap) wrap.hidden = this.value !== 'hops';
   });
 
-  $('saveSecurityBtn').addEventListener('click', async function () {
-    var msg = $('securityMsg');
-    msg.textContent = '';
+  $('securityForm')?.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    setInlineStatus('securityMsg', '', '');
+    var btn = $('saveSecurityBtn');
+    var restartBanner = $('securityRestartBanner');
+    if (restartBanner) restartBanner.hidden = true;
     var tpSel = $('trustProxySelect').value;
     var tpHops = parseInt($('trustProxyHops').value, 10);
     var csSel = $('cookieSecureSelect').value;
@@ -1381,8 +1850,7 @@
     if (tpSel === 'on') trustProxy = true;
     else if (tpSel === 'hops') {
       if (!Number.isInteger(tpHops) || tpHops < 1 || tpHops > 9) {
-        msg.textContent = '✗ hops must be 1–9';
-        msg.className = 'settings-msg bad';
+        setInlineStatus('securityMsg', 'Trusted proxy hops must be a whole number between 1 and 9.', 'bad');
         return;
       }
       trustProxy = tpHops;
@@ -1393,6 +1861,7 @@
     else if (csSel === 'false') cookieSecure = false;
     else cookieSecure = 'auto';
 
+    btn.disabled = true;
     try {
       var res = await fetch('/api/config/security', {
         method: 'POST',
@@ -1401,16 +1870,15 @@
       });
       var data = await res.json();
       if (res.ok) {
-        msg.textContent = '✓ SAVED — RESTART SERVER TO APPLY';
-        msg.className = 'settings-msg ok';
+        setInlineStatus('securityMsg', 'Security settings saved.', 'ok');
+        if (restartBanner) restartBanner.hidden = false;
+        window.StashUI?.toast?.({ variant: 'info', title: 'Security settings saved', description: 'Restart Stash to apply proxy and cookie changes.' });
       } else {
-        msg.textContent = '✗ ' + (data.error || 'failed');
-        msg.className = 'settings-msg bad';
+        setInlineStatus('securityMsg', data.error || 'Could not save security settings.', 'bad');
       }
     } catch {
-      msg.textContent = '✗ NETWORK ERROR';
-      msg.className = 'settings-msg bad';
-    }
+      setInlineStatus('securityMsg', 'Network error — could not reach the server.', 'bad');
+    } finally { btn.disabled = false; }
   });
 
   $('logoutBtn').addEventListener('click', async function () {
@@ -1426,13 +1894,16 @@
       initialized = true;
       return refreshLibrary(false);
     }).catch(() => {
+      libraryLoaded = true;
       updateLibraryHealth('connection');
       renderRecentGrid();
+      syncActivePanelsAfterReload();
     }).finally(() => { initializing = null; });
     return initializing;
   }
 
   (async function () {
+    router.start(handleRoute);
     await initialize();
 
     let polling = false;
@@ -1448,6 +1919,14 @@
         if (version.revision !== capturesVersion || (!recentItems.length && libraryHealth !== version.library.status)) {
           await refreshLibrary(false);
         } else updateLibraryHealth(version.library.status, version.library.stale);
+        if (Number.isInteger(version.cacheRevision)) {
+          if (lastCacheRevision === null) {
+            lastCacheRevision = version.cacheRevision;
+          } else if (version.cacheRevision > lastCacheRevision) {
+            lastCacheRevision = version.cacheRevision;
+            retryPendingThumbs(lastCacheRevision);
+          }
+        }
       } catch { updateLibraryHealth('connection'); }
       finally { polling = false; }
     }, 5000);

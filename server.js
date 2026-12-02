@@ -25,8 +25,8 @@ const { readJson } = require('./lib/cache-files');
 const { libraryIdentity, requireSeparateStorage, withPinnedSource, describeSource, digest, FORMATS } = require('./lib/cache-identity');
 const { writePrivateFileSync, writeJsonFileSync } = require('./lib/state-files');
 const { FileSessionStore } = require('./lib/file-session-store');
-const { pregenerate, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, getMediaWorkerStatus,
-  lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, migrateLegacy, migration, probeJpegXr, renderEngineStatus,
+const { pregenerate, setRenderMode, getRenderCapabilities, getHardwareDevice, getCache, getCacheRevision, getMediaWorkerStatus,
+  lookup, lookupCompanionRendition, jpegXrStatus, maintainCache, probeJpegXr, renderEngineStatus,
   setMediaWorkersPaused, retryFailedRenders, isRenderConcurrency, setRenderConcurrency, MAX_RENDER_WORKERS } = require('./thumbs');
 const {
   ALLOWED_CAPTURE_EXTENSIONS: ALLOWED_EXT,
@@ -176,7 +176,7 @@ const MAX_REL_PATH_LENGTH = readPositiveIntEnv('MAX_REL_PATH_LENGTH', 4096);
 const MIN_PASSWORD_LENGTH = readPositiveIntEnv('MIN_PASSWORD_LENGTH', 8);
 const MAX_PASSWORD_LENGTH = readPositiveIntEnv('MAX_PASSWORD_LENGTH', 1024);
 const SESSION_MAX_AGE = readPositiveIntEnv('SESSION_MAX_AGE', 7 * 24 * 60 * 60 * 1000);
-const REQUIRE_SETUP_TOKEN = readBooleanEnv('REQUIRE_SETUP_TOKEN', true);
+const REQUIRE_SETUP_TOKEN = readBooleanEnv('REQUIRE_SETUP_TOKEN', false);
 
 const configuredRoot = readConfigFromDisk()?.capturesPath;
 let initialLibrary;
@@ -376,8 +376,8 @@ app.use(helmet({
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"],
       formAction: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      fontSrc: ["'self'"],
       scriptSrc: ["'self'"],
       imgSrc: ["'self'", "data:"],
       mediaSrc: ["'self'"],
@@ -629,7 +629,7 @@ function printStartupBanner() {
 
   rows.push(
     { type: 'divider', label: 'security' },
-    { key: 'setup', value: REQUIRE_SETUP_TOKEN ? 'token required' : 'token disabled', tone: REQUIRE_SETUP_TOKEN ? 'success' : 'warn' },
+    { key: 'setup', value: REQUIRE_SETUP_TOKEN ? 'token required' : 'token disabled', tone: REQUIRE_SETUP_TOKEN ? 'success' : 'muted' },
     { key: 'cookies', value: describeCookieSecure(readSessionCookieSecure()) },
     { key: 'proxy', value: describeTrustProxy(TRUST_PROXY_SETTING) },
     { key: 'public', value: 'use HTTPS before exposing outside your LAN' },
@@ -782,7 +782,6 @@ async function renderLibrary(state, { category, limit = PREGENERATE_THUMBS_LIMIT
     remaining = moreInitial || morePairs;
   } else remaining = await render();
   if (!remaining) {
-    await migration.refresh(store);
     await store.survey();
   }
   return remaining;
@@ -812,7 +811,6 @@ async function drainRenderQueue() {
         continue;
       }
       if (category && state.settling) continue;
-      if (!category && state.migratedNamespace !== state.namespace) continue;
       renderQueue.delete(category);
       try {
         const more = await renderLibrary(state, { category });
@@ -834,7 +832,6 @@ function inventoryChanged(state) {
     maintenanceRequested = true;
     return;
   }
-  if (state.migratedNamespace !== state.namespace) maintenanceRequested = true;
   queueCaptureDates(state);
   if (PREGENERATE_THUMBS) queueLibrary({ state });
   else drainRenderQueue();
@@ -848,10 +845,7 @@ async function runMaintenance(state) {
   const { revision, namespace, mount } = state;
   const current = () => currentInventory(state, namespace, mount) && state.revision === revision;
   try {
-    await migrateLegacy(state.root, current);
     if (current()) {
-      state.migratedNamespace = namespace;
-      drainRenderQueue();
       cleanup.active = true;
       const canClean = () => current() && inventory.matchesStorage(state);
       try {
@@ -906,6 +900,7 @@ function libraryStatus(state) { return { status: state.status, stale: state.stal
 
 function setInventoryHeaders(res, state, revision) {
   return res.set({ 'Cache-Control': 'private, no-store', 'X-Capture-Revision': revision,
+    'X-Cache-Revision': String(getCacheRevision()),
     'X-Library-Health': state.status, 'X-Library-Stale': String(state.stale) });
 }
 
@@ -942,7 +937,6 @@ function dashboardStatus(state) {
     ['scan', state?.scans.lastFailedAt, 'The capture library was unavailable during the scan.'],
     ['cleanup', cleanup.lastFailedAt, 'Cache maintenance failed. See the Stash server log for details.'],
     ['render', lastRenderFailureAt, 'The render pass failed. See the Stash server log for details.'],
-    ['migration', migration.lastFailedAt, 'A legacy entry failed migration. See the migration counts and server log.'],
   ]) if (at) recentErrors.push({ kind, at, message });
   return {
     scan: {
@@ -963,8 +957,8 @@ app.get('/api/cache', requireAuth, fileMetaLimiter, (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const snapshot = getCache().stats;
   const tasks = dashboardStatus(inventory.active);
-  if (!snapshot) return res.status(202).json({ pending: true, migration: migration.status, tasks });
-  res.json({ ...snapshot.value, measuredAt: snapshot.at, migration: migration.status, tasks });
+  if (!snapshot) return res.status(202).json({ pending: true, tasks });
+  res.json({ ...snapshot.value, measuredAt: snapshot.at, tasks });
 });
 
 app.post('/api/tasks/:action', requireAuth, mutationLimiter, requireCsrf, async (req, res) => {
@@ -1019,17 +1013,93 @@ app.post('/api/cache/:category/:action', requireAuth, mutationLimiter, requireCs
 
 // --- Routes ---
 
+const SETTINGS_CATEGORIES = new Set([
+  'appearance', 'library', 'rendering', 'storage', 'sharing', 'security', 'about',
+]);
+
+function sanitizeNextPath(raw) {
+  if (typeof raw !== 'string' || !raw || raw.length > 512) return '/recent';
+  if (!raw.startsWith('/') || raw.startsWith('//') || /[\\\r\n\0]/.test(raw)) return '/recent';
+  let pathname;
+  try {
+    const parsed = new URL(raw, 'http://stash.local');
+    if (parsed.origin !== 'http://stash.local') return '/recent';
+    pathname = parsed.pathname;
+  } catch {
+    return '/recent';
+  }
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (normalized === '/' || normalized === '/recent') return '/recent';
+  if (normalized === '/games' || normalized === '/starred' || normalized === '/tasks') return normalized;
+  if (normalized === '/settings') return '/settings/appearance';
+  if (normalized.startsWith('/settings/')) {
+    const category = normalized.slice('/settings/'.length);
+    return SETTINGS_CATEGORIES.has(category) ? normalized : '/recent';
+  }
+  if (normalized.startsWith('/games/')) {
+    const segment = normalized.slice('/games/'.length);
+    if (!segment || segment.includes('/')) return '/recent';
+    try {
+      const decoded = decodeURIComponent(segment);
+      return decoded ? normalized : '/recent';
+    } catch {
+      return '/recent';
+    }
+  }
+  return '/recent';
+}
+
+function redirectToLogin(req, res, targetPath) {
+  const safeNext = sanitizeNextPath(targetPath);
+  if (safeNext === '/recent' && (!targetPath || targetPath === '/')) {
+    return res.redirect('/login');
+  }
+  return res.redirect('/login?next=' + encodeURIComponent(safeNext));
+}
+
+function sendAppShell(res, status = 200) {
+  res.set('Cache-Control', 'no-store');
+  res.status(status).sendFile(path.join(__dirname, 'public', 'index.html'));
+}
+
 app.get('/', (req, res) => {
   if (!isConfigured()) return res.redirect('/setup');
   if (!req.session.authed) return res.redirect('/login');
-  res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  return res.redirect('/recent');
+});
+
+app.get(['/recent', '/games', '/games/:gameId', '/starred', '/tasks'], (req, res) => {
+  if (!isConfigured()) return res.redirect('/setup');
+  if (!req.session.authed) return redirectToLogin(req, res, req.path);
+  return sendAppShell(res, 200);
+});
+
+app.get('/settings', (req, res) => {
+  if (!isConfigured()) return res.redirect('/setup');
+  if (!req.session.authed) return redirectToLogin(req, res, '/settings/appearance');
+  return res.redirect('/settings/appearance');
+});
+
+app.get('/settings/:category', (req, res) => {
+  if (!isConfigured()) return res.redirect('/setup');
+  const valid = SETTINGS_CATEGORIES.has(req.params.category);
+  if (!req.session.authed) {
+    if (valid) return redirectToLogin(req, res, '/settings/' + req.params.category);
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).sendFile(path.join(__dirname, 'public', 'not-found.html'));
+  }
+  return sendAppShell(res, valid ? 200 : 404);
 });
 
 app.get('/setup', (req, res) => {
   if (isConfigured()) return res.redirect('/login');
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'setup.html'));
+});
+
+app.get('/api/setup/status', setupLimiter, requireSetupNotDone, (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ requireSetupToken: REQUIRE_SETUP_TOKEN });
 });
 
 app.post('/api/setup/render-capabilities', setupLimiter, requireSetupNotDone, requireSetupToken, requireCsrf, async (req, res) => {
@@ -1112,7 +1182,7 @@ app.post('/api/setup/complete', setupLimiter, requireSetupNotDone, requireSetupT
 
 app.get('/login', (req, res) => {
   if (!isConfigured()) return res.redirect('/setup');
-  if (req.session.authed) return res.redirect('/');
+  if (req.session.authed) return res.redirect(sanitizeNextPath(req.query.next));
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
@@ -1120,7 +1190,7 @@ app.get('/login', (req, res) => {
 app.post('/login', loginLimiter, requireCsrf, async (req, res) => {
   if (!isConfigured()) return res.status(400).json({ error: 'setup not complete' });
   const cfg = loadConfig();
-  const { username, password } = req.body;
+  const { username, password, next: requestedNext } = req.body;
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
     return res.status(400).json({ error: 'missing fields' });
   }
@@ -1133,13 +1203,14 @@ app.post('/login', loginLimiter, requireCsrf, async (req, res) => {
   const userOk = username === cfg.username;
   const passOk = await bcrypt.compare(password, cfg.passwordHash);
   if (!userOk || !passOk) return res.status(401).json({ error: 'wrong username or password' });
+  const redirectTo = sanitizeNextPath(requestedNext);
   req.session.regenerate((err) => {
     if (err) return res.status(500).json({ error: 'login failed' });
     req.session.authed = true;
     ensureSessionCsrfToken(req);
     req.session.save((saveErr) => {
       if (saveErr) return res.status(500).json({ error: 'login failed' });
-      res.json({ ok: true });
+      res.json({ ok: true, redirectTo });
     });
   });
 });
@@ -1190,7 +1261,7 @@ app.get('/api/captures/version', requireAuth, async (req, res) => {
   const view = galleryView.read(state, loadConfig(), gallery);
   setInventoryHeaders(res, state, view.revision);
   res.json({ total: view.items.length, games: Object.keys(view.games).length, maxMtime: view.maxMtime,
-    revision: view.revision, library: libraryStatus(state),
+    revision: view.revision, cacheRevision: getCacheRevision(), library: libraryStatus(state),
     ...(gallery && { physicalTotal: view.physicalTotal, grouping: view.grouping, pairRevision: captureGroups.revision }) });
 });
 
@@ -1478,7 +1549,7 @@ function sendDerivative(res, next, file, category, privateView) {
     res.set('Cache-Control', 'private, no-cache');
     res.set('ETag', file.etag);
   }
-  res.type(FORMATS[category]);
+  res.type(file.ext || FORMATS[category]);
   res.sendFile(file.path, { cacheControl: false, lastModified: false, etag: false }, err => {
     file.close();
     if (err && !res.headersSent) res.status(404).end();
@@ -1525,12 +1596,17 @@ app.get('/rendition/*', requireAuth, thumbLimiter, (req, res, next) => {
 for (const [route, category] of [['/thumb/*', 'thumbnail'], ['/preview/*', 'preview']]) {
   app.get(route, requireAuth, thumbLimiter, (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
+    let width;
+    if (category === 'thumbnail' && req.query.w !== undefined) {
+      if (req.query.w === '320' || req.query.w === '640') width = Number(req.query.w);
+      else return res.status(400).end();
+    }
     const cfg = loadConfig();
     const relative = req.params[0]; // Express already decoded the wildcard once.
     let file;
     try {
       if (!resolveCaptureFile(relative, cfg)) return res.status(404).end();
-      file = lookup(cfg.capturesPath, relative, category);
+      file = lookup(cfg.capturesPath, relative, category, { width });
     } catch { return res.status(404).end(); }
     if (!file) return res.status(404).end();
     sendDerivative(res, next, file, category, true);
@@ -1604,6 +1680,20 @@ app.get('/s/:token/meta', publicShareLimiter, (req, res) => {
     type: VIDEO_EXT.has(ext) ? 'video' : 'image',
     expiresAt: row.expires_at,
   });
+});
+
+app.use((req, res) => {
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'not found' });
+  }
+  if (req.method === 'GET' && req.accepts('html')) {
+    if (!isConfigured()) return res.redirect('/setup');
+    if (req.session?.authed) return sendAppShell(res, 404);
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).sendFile(path.join(__dirname, 'public', 'not-found.html'));
+  }
+  if (req.accepts('json')) return res.status(404).json({ error: 'not found' });
+  return res.status(404).type('text/plain').send('not found');
 });
 
 app.use((err, req, res, next) => {

@@ -1,26 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="bg" x1="12" y1="8" x2="52" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#10131b"/>
-      <stop offset="1" stop-color="#06070b"/>
+    <linearGradient id="stash-bg" x1="10" y1="4" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9255FF"/>
+      <stop offset="0.48" stop-color="#8247ED"/>
+      <stop offset="1" stop-color="#6D28D9"/>
     </linearGradient>
-    <radialGradient id="glow" cx="32" cy="28" r="29" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#00d4ff" stop-opacity=".16"/>
-      <stop offset=".58" stop-color="#00d4ff" stop-opacity=".05"/>
-      <stop offset="1" stop-color="#00d4ff" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="stash-sheen" x1="32" y1="2" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="stash-card" x1="16" y1="22" x2="48" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EDE9FE"/>
+    </linearGradient>
   </defs>
 
-  <rect width="64" height="64" rx="13" fill="#06070b"/>
-  <rect x="3.5" y="3.5" width="57" height="57" rx="11" fill="url(#bg)" stroke="#1d2430" stroke-width="3"/>
-  <rect x="8" y="8" width="48" height="48" rx="7" fill="url(#glow)"/>
+  <!-- Obsidian Violet squircle badge -->
+  <rect width="64" height="64" rx="16" fill="url(#stash-bg)"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1.5"/>
+  <rect x="2" y="2" width="60" height="28" rx="14" fill="url(#stash-sheen)"/>
 
-  <path d="M17 9v46M32 9v46M47 9v46M9 17h46M9 32h46M9 47h46"
-        fill="none" stroke="#00d4ff" stroke-width="1" opacity=".06"/>
+  <!-- Stacked back capture frame (archive / stash depth) -->
+  <rect x="17" y="14" width="30" height="20" rx="5.5" fill="#FFFFFF" fill-opacity="0.34"/>
 
-  <path d="M22 15h-8v8M42 15h8v8M22 49h-8v-8M42 49h8v-8"
-        fill="none" stroke="#00d4ff" stroke-width="3.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <!-- Primary capture frame (16:10 widescreen media) -->
+  <rect x="12" y="22" width="40" height="27" rx="7" fill="url(#stash-card)"/>
 
-  <path d="M23 23h18v18H23z" fill="#151a24" stroke="#00d4ff" stroke-width="3"/>
-  <path d="M29 27.5l9 4.5-9 4.5z" fill="#f4f8fc"/>
+  <!-- Media glyph inside frame: crisp play/aperture silhouette -->
+  <path d="M27.8 29.8c0-1.15 1.24-1.87 2.24-1.3l9.2 5.2c1.01.57 1.01 2.03 0 2.6l-9.2 5.2c-1 .57-2.24-.15-2.24-1.3V29.8z" fill="#6D28D9"/>
 </svg>

@@ -1,0 +1,239 @@
+/* ==========================================================================
+ * Stash Design System — Reset, Base Typography, Focus & Utilities
+ * ========================================================================== */
+
+@font-face {
+  font-family: 'Inter Variable';
+  src: url('/assets/inter-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@layer reset {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  * {
+    margin: 0;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  img, picture, video, canvas, svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+
+  button {
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  ul, ol {
+    list-style: none;
+    padding: 0;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer base {
+  html, body {
+    min-height: 100%;
+    min-width: 280px;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+
+  /* BoardUI focus-visible standard: 2px ring, 2px offset */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Subtle native scrollbars matching Obsidian Violet / Neutral Light */
+  * {
+    scrollbar-color: var(--bg-selected) transparent;
+    scrollbar-width: thin;
+  }
+
+  /* Hide Safari default details disclosure marker where custom triggers exist */
+  details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* Standardized Lucide icon sizing */
+  .bui-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .bui-icon-xs { width: 14px; height: 14px; stroke-width: 2; }
+  .bui-icon-sm { width: 16px; height: 16px; stroke-width: 1.9; }
+  .bui-icon-md { width: 18px; height: 18px; }
+  .bui-icon-lg { width: 20px; height: 20px; }
+  .bui-icon-xl { width: 24px; height: 24px; stroke-width: 1.75; }
+
+  /* Brand mark container */
+  .bui-brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-md);
+    flex: none;
+    overflow: hidden;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .bui-brand-mark > svg,
+  .bui-brand-mark > img {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Typography utility classes (BoardUI ramp) */
+  .bui-title-1 {
+    font-size: var(--text-title-1);
+    line-height: var(--leading-title-1);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.03em;
+  }
+
+  .bui-title-2 {
+    font-size: var(--text-title-2);
+    line-height: var(--leading-title-2);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.025em;
+  }
+
+  .bui-title-3 {
+    font-size: var(--text-title-3);
+    line-height: var(--leading-title-3);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.02em;
+  }
+
+  .bui-headline {
+    font-size: var(--text-headline);
+    line-height: var(--leading-headline);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.015em;
+  }
+
+  .bui-body {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    font-weight: var(--weight-regular);
+  }
+
+  .bui-body-2 {
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    font-weight: var(--weight-regular);
+  }
+
+  .bui-caption-1 {
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    letter-spacing: var(--tracking-caption-1);
+  }
+
+  .bui-caption-2 {
+    font-size: var(--text-caption-2);
+    line-height: var(--leading-caption-2);
+    letter-spacing: var(--tracking-caption-2);
+  }
+
+  .bui-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bui-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+@layer utilities {
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .skip-link {
+    position: fixed;
+    top: var(--space-3);
+    left: var(--space-3);
+    z-index: var(--z-toast);
+    transform: translateY(-220%);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-body-2);
+    font-weight: var(--weight-medium);
+    box-shadow: var(--shadow-md);
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+
+  .bui-text-secondary { color: var(--text-secondary); }
+  .bui-text-tertiary { color: var(--text-tertiary); }
+  .bui-truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

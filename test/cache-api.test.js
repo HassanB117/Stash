@@ -29,16 +29,8 @@ test('private media and confirmed category controls follow the current source an
     PORT: '0', SESSION_COOKIE_SECURE: 'false' });
   const legacyDir = path.join(state, 'thumbs', game);
   fs.mkdirSync(legacyDir, { recursive: true });
-  fs.writeFileSync(path.join(legacyDir, 'clip %23.jpg'), 'damaged legacy thumbnail');
-  const { migration } = require('../thumbs');
-  const gate = Promise.withResolvers();
-  const started = Promise.withResolvers();
-  const decide = migration.decide.bind(migration);
-  t.mock.method(migration, 'decide', async request => {
-    started.resolve();
-    await gate.promise;
-    return decide(request);
-  });
+  const legacyFile = path.join(legacyDir, 'clip %23.jpg');
+  fs.writeFileSync(legacyFile, 'pre-existing legacy thumbnail');
   const server = require('../server').startServer();
   t.after(() => new Promise(resolve => server.close(resolve)));
   if (!server.listening) await once(server, 'listening');
@@ -72,11 +64,15 @@ test('private media and confirmed category controls follow the current source an
   const get = (url, extra = {}) => fetch(base + url, { headers: { ...session, ...extra } });
   assert.equal((await get(thumb)).status, 404);
   assert.equal((await get(preview)).status, 404);
-  await started.promise;
-  const taskResponse = await get('/api/cache');
-  assert.match(taskResponse.headers.get('cache-control'), /private, no-store/);
-  const liveStats = await taskResponse.json();
-  assert.equal(liveStats.migration.stage, 'checking');
+  let liveStats;
+  for (let i = 0; i < 100; i++) {
+    const taskResponse = await get('/api/cache');
+    assert.match(taskResponse.headers.get('cache-control'), /private, no-store/);
+    liveStats = await taskResponse.json();
+    if (!liveStats.pending && liveStats.tasks.scan.status === 'healthy') break;
+    await delay(25);
+  }
+  assert.equal(liveStats.migration, undefined);
   assert.equal(liveStats.tasks.scan.status, 'healthy');
   assert.ok(liveStats.tasks.scan.lastSuccessfulAt > 0);
   assert.equal(liveStats.tasks.mediaWorkers.active, 0);
@@ -89,19 +85,11 @@ test('private media and confirmed category controls follow the current source an
   assert.deepEqual(await (await post('/api/tasks/retry', {}, auth)).json(), { scheduled: 0 });
   const gallery = await (await get('/api/captures')).json();
   assert.equal(gallery[game][0].path, relative);
-  gate.resolve();
-  await migration.pending;
-  // Startup publishes the cache survey asynchronously after the migration.
-  let stats;
-  for (let i = 0; i < 100; i++) {
-    stats = await (await get('/api/cache')).json();
-    if (!stats.pending) break;
-    await delay(25);
-  }
-  assert.equal(stats.migration.invalid, 1);
-  assert.equal(stats.migration.processed, stats.migration.total);
+  const stats = await (await get('/api/cache')).json();
+  assert.equal(stats.pending, undefined);
   assert.equal(stats.categories.thumbnail.count, 0);
   assert.equal(stats.orphanCount, null);
+  assert.equal(fs.readFileSync(legacyFile, 'utf8'), 'pre-existing legacy thumbnail');
   assert.deepEqual(await (await post('/api/tasks/pause', {}, auth)).json(), { paused: true });
   assert.equal((await action('thumbnail', 'rebuild')).status, 200);
   assert.equal((await action('preview', 'rebuild')).status, 200);
@@ -119,8 +107,12 @@ test('private media and confirmed category controls follow the current source an
   }
   const rendered = await ready(thumb);
   assert.match(rendered.headers.get('cache-control'), /private, no-cache/);
-  assert.equal(rendered.headers.get('content-type'), 'image/jpeg');
+  assert.equal(rendered.headers.get('content-type'), 'image/webp');
   assert.ok((await rendered.arrayBuffer()).byteLength > 0);
+  const thumb320 = await ready('/thumb/' + encodeURIComponent(relative) + '?w=320&v=2');
+  assert.equal(thumb320.headers.get('content-type'), 'image/webp');
+  assert.ok((await thumb320.arrayBuffer()).byteLength > 0);
+  assert.equal((await get('/thumb/' + encodeURIComponent(relative) + '?w=999')).status, 400);
   const previewResponse = await ready(preview);
   const renderTasks = (await (await get('/api/cache')).json()).tasks;
   assert.doesNotMatch(JSON.stringify(renderTasks), new RegExp(share.token));
@@ -136,7 +128,7 @@ test('private media and confirmed category controls follow the current source an
   const range = await get(preview, { Range: 'bytes=0-7' });
   assert.equal(range.status, 206);
   assert.equal((await range.arrayBuffer()).byteLength, 8);
-  assert.equal((await (await action('thumbnail', 'clear')).json()).removed, 1);
+  assert.equal((await (await action('thumbnail', 'clear')).json()).removed, 2);
   assert.equal((await get(thumb)).status, 404);
   assert.equal((await get(preview)).status, 200);
   assert.equal((await (await get('/api/cache')).json()).categories.preview.count, 1);

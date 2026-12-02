@@ -1,26 +1,49 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>stash</title>
-<link rel="stylesheet" href="/library-tokens.css">
-<link rel="stylesheet" href="/library.css?v=3">
-<link rel="stylesheet" href="/system.css">
-<script src="/library-shell.js?v=3"></script>
+  <meta charset="UTF-8">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in · Stash</title>
+  <link rel="stylesheet" href="/css/tokens.css?v=2.1">
+  <link rel="stylesheet" href="/css/base.css?v=2.1">
+  <link rel="stylesheet" href="/css/components.css?v=2.1">
+  <link rel="stylesheet" href="/css/views.css?v=2.1">
+  <script src="/library-shell.js?v=2.1"></script>
 </head>
-<body class="system-page"><main class="system-sheet">
-    <span class="system-brand"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span>Stash</span>
-    <h1>Sign in</h1>
-    <form id="loginForm">
-      <label for="username">Username</label><input id="username" type="text" autocomplete="username" autofocus required>
-      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
-      <div class="error" role="status" id="error"></div>
-      <button type="submit" class="brand-button">Sign in</button>
+<body class="auth-page">
+  <main class="auth-card">
+    <span class="auth-brand">
+      <span class="bui-brand-mark"><img src="/favicon.svg" alt=""></span>
+      Stash
+    </span>
+    <div class="auth-head">
+      <h1>Sign in</h1>
+      <p>Enter your account credentials to open your capture archive.</p>
+    </div>
+    <form class="auth-form" id="loginForm">
+      <div class="bui-field">
+        <label class="bui-label" for="username">Username</label>
+        <div class="bui-input-shell">
+          <input class="bui-input" id="username" type="text" autocomplete="username" placeholder="Username" autofocus required>
+        </div>
+      </div>
+      <div class="bui-field">
+        <label class="bui-label" for="password">Password</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>
+          <input class="bui-input" id="password" type="password" autocomplete="current-password" placeholder="Password" required>
+          <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" data-password-toggle aria-label="Show password" aria-pressed="false">
+            <svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Eye"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="bui-inline-status bad" role="status" id="error" aria-live="polite"></div>
+      <button type="submit" class="bui-btn bui-btn-primary auth-submit"><span class="bui-btn-label">Sign in</span></button>
     </form>
   </main>
-  <script src="/common.js"></script>
-  <script src="/login.js"></script>
+  <script src="/common.js?v=2.1"></script>
+  <script src="/ui.js?v=2.1"></script>
+  <script src="/login.js?v=2.1"></script>
 </body>
 </html>

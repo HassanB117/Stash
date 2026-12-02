@@ -1,113 +1,152 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>setup · stash</title>
-<link rel="stylesheet" href="/library-tokens.css">
-<link rel="stylesheet" href="/library.css?v=3">
-<link rel="stylesheet" href="/system.css">
-<script src="/library-shell.js?v=3"></script>
+  <meta charset="UTF-8">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Setup · Stash</title>
+  <link rel="stylesheet" href="/css/tokens.css?v=2.1">
+  <link rel="stylesheet" href="/css/base.css?v=2.1">
+  <link rel="stylesheet" href="/css/components.css?v=2.1">
+  <link rel="stylesheet" href="/css/views.css?v=2.1">
+  <script src="/library-shell.js?v=2.1"></script>
 </head>
-<body class="system-page"><main class="system-sheet setup-sheet"><span class="system-brand"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Layers3"></use></svg></span>Stash</span><h1>Set up Stash</h1>  <div class="wizard">
+<body class="auth-page">
+  <main class="auth-card setup-card">
+    <span class="auth-brand">
+      <span class="bui-brand-mark"><img src="/favicon.svg" alt=""></span>
+      Stash
+    </span>
+    <div class="auth-head">
+      <h1>Set up Stash</h1>
+      <p>Create your account, point to your captures folder, and choose a rendering engine.</p>
+    </div>
 
-    <div class="steps">
-      <div class="step active current" data-step="1" aria-current="step">Account</div>
-      <div class="step" data-step="2">Folder</div>
-      <div class="step" data-step="3">Rendering</div>
-      <div class="step" data-step="4">Done</div>
+    <div class="setup-steps" aria-label="Setup steps">
+      <div class="setup-step step active current" data-step="1" aria-current="step">1. Account</div>
+      <div class="setup-step step" data-step="2">2. Folder</div>
+      <div class="setup-step step" data-step="3">3. Rendering</div>
+      <div class="setup-step step" data-step="4">4. Done</div>
     </div>
 
     <!-- Step 1: Account -->
     <div class="step-panel active" id="panel-1">
-      <div class="step-title">Create your account</div>
-      <div class="field">
-        <label for="username">username</label>
-        <input type="text" id="username" autocomplete="username" placeholder="e.g. player_one">
+      <h2 class="step-title">Create your account</h2>
+      <div class="bui-field">
+        <label class="bui-label" for="username">Username</label>
+        <div class="bui-input-shell">
+          <input class="bui-input" type="text" id="username" autocomplete="username" placeholder="e.g. player_one">
+        </div>
       </div>
-      <div class="field">
-        <label for="password">password</label>
-        <input type="password" id="password" autocomplete="new-password" placeholder="at least 8 characters">
+      <div class="bui-field">
+        <label class="bui-label" for="password">Password</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>
+          <input class="bui-input" type="password" id="password" autocomplete="new-password" placeholder="At least 8 characters">
+          <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" data-password-toggle aria-label="Show password" aria-pressed="false">
+            <svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Eye"></use></svg>
+          </button>
+        </div>
       </div>
-      <div class="field">
-        <label for="passwordConfirm">confirm password</label>
-        <input type="password" id="passwordConfirm" autocomplete="new-password">
+      <div class="bui-field">
+        <label class="bui-label" for="passwordConfirm">Confirm password</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Lock"></use></svg>
+          <input class="bui-input" type="password" id="passwordConfirm" autocomplete="new-password" placeholder="Repeat password">
+          <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" data-password-toggle aria-label="Show password" aria-pressed="false">
+            <svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Eye"></use></svg>
+          </button>
+        </div>
       </div>
-      <div class="field">
-        <label for="setupToken">setup token</label>
-        <input type="password" id="setupToken" autocomplete="off" placeholder="from the server log">
-        <div class="hint">required unless REQUIRE_SETUP_TOKEN=false.</div>
+      <div class="bui-field" id="setupTokenField" hidden>
+        <label class="bui-label" for="setupToken">Setup token</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Shield"></use></svg>
+          <input class="bui-input bui-mono" type="password" id="setupToken" autocomplete="off" placeholder="From the server log">
+          <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" data-password-toggle aria-label="Show setup token" aria-pressed="false">
+            <svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#Eye"></use></svg>
+          </button>
+        </div>
+        <span class="bui-hint">Required when <code class="bui-mono">REQUIRE_SETUP_TOKEN=true</code>.</span>
       </div>
-      <div class="error" id="error-1" aria-live="polite"></div>
-      <button type="button" class="brand-button" id="next-1">Continue</button>
+      <div class="bui-inline-status bad" id="error-1" aria-live="polite"></div>
+      <div class="setup-actions">
+        <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="next-1"><span class="bui-btn-label">Continue</span></button>
+      </div>
     </div>
 
     <!-- Step 2: Folder -->
     <div class="step-panel" id="panel-2">
-      <div class="step-title">Choose your capture folder</div>
-      <div class="field">
-        <label for="folderPath">captures folder path</label>
-        <input type="text" id="folderPath" placeholder="full path on the Stash server" spellcheck="false" autocomplete="off">
-        <div class="hint">Use /captures in Docker, or the absolute library path on Linux. Each subfolder represents one game.</div>
+      <h2 class="step-title">Choose your capture folder</h2>
+      <div class="bui-field">
+        <label class="bui-label" for="folderPath">Captures folder path</label>
+        <div class="bui-input-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Folder"></use></svg>
+          <input class="bui-input bui-mono" type="text" id="folderPath" placeholder="/captures" spellcheck="false" autocomplete="off">
+        </div>
+        <span class="bui-hint">Use <code class="bui-mono">/captures</code> in Docker, or an absolute Linux path. Each subfolder represents one game. Originals are opened read-only.</span>
       </div>
-      <div class="folder-status" id="folderStatus" aria-live="polite"></div>
-      <div class="error" id="error-2" aria-live="polite"></div>
-      <div class="actions">
-        <button type="button" class="ghost" id="back-2">Back</button>
-        <button type="button" class="brand-button" id="next-2">Continue</button>
+      <div class="bui-inline-status" id="folderStatus" aria-live="polite"></div>
+      <div class="bui-inline-status bad" id="error-2" aria-live="polite"></div>
+      <div class="setup-actions">
+        <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="back-2"><span class="bui-btn-label">Back</span></button>
+        <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="next-2"><span class="bui-btn-label">Continue</span></button>
       </div>
     </div>
 
     <!-- Step 3: Render mode -->
     <div class="step-panel" id="panel-3">
-      <div class="step-title">Choose a render engine</div>
-      <div class="field">
-        <label>thumbnail & preview rendering</label>
-        <div class="folder-status" id="renderProbeStatus" aria-live="polite">CHECKING SERVER CAPABILITIES...</div>
-        <div class="render-mode-options">
-          <label class="render-mode-option">
-            <input type="radio" name="renderMode" value="software" checked>
-            <div>
-              <div class="render-mode-title">Software</div>
-              <div class="render-mode-desc" id="setupSoftwareDesc">works everywhere with ffmpeg · slower on large video libraries</div>
-            </div>
-          </label>
-          <label class="render-mode-option">
-            <input type="radio" name="renderMode" value="hardware" disabled>
-            <div>
-              <div class="render-mode-title">Hardware <span id="setupHardwareLabel">(probing)</span></div>
-              <div class="render-mode-desc" id="setupHardwareDesc">detecting an encoder on the Stash server</div>
-            </div>
-          </label>
-        </div>
-        <div id="setupHardwareDeviceWrap" hidden>
-          <label for="setupHardwareDevice">hardware device</label>
-          <select id="setupHardwareDevice">
+      <h2 class="step-title">Choose a render engine</h2>
+      <div class="bui-inline-status" id="renderProbeStatus" aria-live="polite">Checking server capabilities…</div>
+      <fieldset class="bui-radio-group" style="border:0; padding:0;">
+        <legend class="bui-label" style="margin-bottom:8px;">Thumbnail and preview rendering</legend>
+        <label class="bui-radio-card">
+          <input type="radio" name="renderMode" value="software" checked>
+          <div class="bui-switch-card-copy">
+            <span class="bui-switch-card-title">Software rendering</span>
+            <span class="bui-switch-card-desc" id="setupSoftwareDesc">Works everywhere with FFmpeg; slower on large video libraries.</span>
+          </div>
+        </label>
+        <label class="bui-radio-card">
+          <input type="radio" name="renderMode" value="hardware" disabled>
+          <div class="bui-switch-card-copy">
+            <span class="bui-switch-card-title">Hardware acceleration <span class="bui-badge" id="setupHardwareLabel">Probing…</span></span>
+            <span class="bui-switch-card-desc" id="setupHardwareDesc">Detecting qualified Linux GPU encoders on the server.</span>
+          </div>
+        </label>
+      </fieldset>
+      <div class="bui-field" id="setupHardwareDeviceWrap" hidden>
+        <label class="bui-label" for="setupHardwareDevice">Hardware device</label>
+        <div class="bui-input-shell bui-select-shell">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Cpu"></use></svg>
+          <select class="bui-select" id="setupHardwareDevice">
             <option value="auto">Auto</option>
           </select>
+          <svg class="bui-icon bui-icon-sm bui-select-chevron" aria-hidden="true"><use href="/assets/library-icons.svg#ChevronDown"></use></svg>
         </div>
-        <div class="hint">you can change this later from settings.</div>
       </div>
-      <div class="error" id="error-3" aria-live="polite"></div>
-      <div class="actions">
-        <button type="button" class="ghost" id="back-3">Back</button>
-        <button type="button" class="brand-button" id="next-3">Finish setup</button>
+      <span class="bui-hint">You can change this later from Settings.</span>
+      <div class="bui-inline-status bad" id="error-3" aria-live="polite"></div>
+      <div class="setup-actions">
+        <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="back-3"><span class="bui-btn-label">Back</span></button>
+        <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="next-3"><span class="bui-btn-label">Finish setup</span></button>
       </div>
     </div>
 
     <!-- Step 4: Done -->
     <div class="step-panel" id="panel-4">
-      <div class="success-icon">✓</div>
-      <div class="success-msg">Your library is ready</div>
-      <div class="success-sub"></div>
-      <button type="button" class="brand-button" id="goLogin">Continue to sign in</button>
+      <div class="setup-done">
+        <span class="setup-done-icon">
+          <svg class="bui-icon bui-icon-lg" aria-hidden="true"><use href="/assets/library-icons.svg#CheckCircle2"></use></svg>
+        </span>
+        <h2 class="bui-title-2">Your library is ready</h2>
+        <p class="bui-empty-desc">Sign in with your new account to start browsing your captures.</p>
+        <button type="button" class="bui-btn bui-btn-primary bui-btn-sm" id="goLogin"><span class="bui-btn-label">Continue to sign in</span></button>
+      </div>
     </div>
-
-  </div>
-
-</main>
-  <script src="/common.js"></script>
-  <script src="/setup.js"></script>
+  </main>
+  <script src="/common.js?v=2.1"></script>
+  <script src="/ui.js?v=2.1"></script>
+  <script src="/setup.js?v=2.1"></script>
 </body>
 </html>

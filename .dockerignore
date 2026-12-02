@@ -7,3 +7,8 @@ docker-compose.yml
 docker-compose.*.yml
 data/
 prototypes/
+dev/
+test/
+playwright.config.js
+playwright-report/
+test-results/

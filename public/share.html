@@ -1,28 +1,52 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=capture-mark-white-20260513">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>stash · shared capture</title>
-<link rel="stylesheet" href="/style.css?v=background-tasks">
-<link rel="stylesheet" href="/library-tokens.css">
-<link rel="stylesheet" href="/library.css?v=2">
-<link rel="stylesheet" href="/collections.css">
-<script src="/library-shell.js?v=2"></script>
+  <meta charset="UTF-8">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shared capture · Stash</title>
+  <link rel="stylesheet" href="/css/tokens.css?v=2.1">
+  <link rel="stylesheet" href="/css/base.css?v=2.1">
+  <link rel="stylesheet" href="/css/components.css?v=2.1">
+  <link rel="stylesheet" href="/css/views.css?v=2.1">
+  <script src="/library-shell.js?v=2.1"></script>
 </head>
-<body class="shared-view">
-  <header class="shared-header"><span class="brand">Stash</span><span>Shared capture</span></header>
-  <main class="shared-main">
-    <div id="shareCard" hidden>
-      <h1 id="filename"></h1>
-      <p class="share-caption"><span id="fileType"></span> · <span id="expiry"></span></p>
-      <div class="shared-media" id="mediaWrap"></div>
-      <a class="brand-button" id="shareDownload">Download original</a>
+<body class="shared-page">
+  <header class="shared-header">
+    <div class="shared-header-inner">
+      <span class="auth-brand">
+        <span class="bui-brand-mark"><img src="/favicon.svg" alt=""></span>
+        Stash
+      </span>
+      <span class="bui-badge">Shared capture</span>
     </div>
-    <p id="loading" role="status">Loading capture…</p>
+  </header>
+  <main class="shared-main">
+    <div class="shared-card" id="shareCard" hidden>
+      <div class="shared-card-head">
+        <div>
+          <h1 class="shared-card-title" id="filename"></h1>
+          <p class="shared-caption"><span id="fileType"></span> · <span id="expiry"></span></p>
+        </div>
+        <a class="bui-btn bui-btn-primary bui-btn-sm" id="shareDownload">
+          <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Download"></use></svg>
+          <span class="bui-btn-label">Download original</span>
+        </a>
+      </div>
+      <div class="shared-media" id="mediaWrap"></div>
+    </div>
+    <div class="shared-loading" id="loading" role="status">
+      <span class="bui-spinner" aria-hidden="true"></span>
+      <span>Loading capture…</span>
+    </div>
+    <div class="bui-empty-state" id="shareError" role="status" hidden>
+      <span class="bui-empty-icon"><svg class="bui-icon bui-icon-lg" aria-hidden="true"><use href="/assets/library-icons.svg#Link2"></use></svg></span>
+      <h1 class="bui-empty-title" id="shareErrorTitle">Share unavailable</h1>
+      <p class="bui-empty-desc" id="shareErrorDesc">This link has expired or no longer exists.</p>
+    </div>
     <span class="sr-only" id="statusLabel" role="status"></span>
   </main>
-  <script src="/common.js?v=jpeg-xr-3"></script>
-  <script src="/share.js?v=library-run2"></script>
-</body></html>
+  <script src="/common.js?v=2.1"></script>
+  <script src="/share.js?v=2.1"></script>
+</body>
+</html>

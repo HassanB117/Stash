@@ -13,7 +13,6 @@ const count = Number(process.argv[2]);
 const flags = new Set(process.argv.slice(3));
 const serve = flags.has('--serve');
 const measureRendering = flags.has('--render');
-const measureMigration = flags.has('--migration');
 const largerMedia = flags.has('--large-media');
 const mediaSize = largerMedia ? '960x540' : '320x180';
 const seedPath = [...flags].find(flag => flag.startsWith('--sources='))?.slice('--sources='.length);
@@ -205,66 +204,10 @@ async function benchmarkRendering(captures, { programs, firstStartedAt }) {
   }));
 }
 
-async function benchmarkMigration() {
-  const { namesFor } = appRequire('./lib/cache-migration');
-  const { migrateLegacy, migration, pregenerate, getCache } = appRequire('./thumbs');
-  const imageThumb = path.join(work, 'image-thumb.jpg');
-  const clipThumb = path.join(work, 'clip-thumb.jpg');
-  const preview = path.join(work, 'clip-preview.mp4');
-  const scale = "scale='min(iw,480)':-2";
-  ffmpeg('-i', frame, '-vf', scale, '-frames:v', '1', '-q:v', '4', imageThumb);
-  ffmpeg('-ss', largerMedia ? '1' : '0', '-i', clip, '-vf', scale, '-frames:v', '1', '-q:v', '4', clipThumb);
-  ffmpeg('-i', clip, '-t', '2', '-vf', 'scale=480:-2:flags=bicubic', '-c:v', 'libx264',
-    '-preset', 'fast', '-crf', '26', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', preview);
-
-  const newest = fs.readdirSync(root).flatMap(game => fs.readdirSync(path.join(root, game)).map(name => ({
-    game, path: game + '/' + name, type: name.endsWith('.mp4') ? 'video' : 'image',
-    mtime: fs.statSync(path.join(root, game, name)).mtimeMs,
-  }))).sort((a, b) => b.mtime - a.mtime).slice(0, 24);
-  const legacyRoot = path.join(state, 'thumbs');
-  const batch = Object.create(null);
-  const artifacts = [];
-  let damaged = 0;
-  for (const file of newest) {
-    (batch[file.game] ??= []).push(file);
-    for (const [name, category] of namesFor(file.path)) {
-      const destination = path.join(legacyRoot, name);
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      if (artifacts.length % 5 === 0) {
-        fs.writeFileSync(destination, 'damaged legacy fixture');
-        damaged++;
-      } else {
-        const source = category === 'preview' ? preview : file.type === 'video' ? clipThumb : imageThumb;
-        fs.copyFileSync(source, destination);
-      }
-      artifacts.push(destination);
-    }
-  }
-  const originals = () => artifacts.map(file => createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
-  const legacyDigests = originals();
-  const legacyBytes = treeBytes(legacyRoot);
-  const startedAt = performance.now();
-  const report = await migrateLegacy(root, () => true);
-  const migrationMs = round(performance.now() - startedAt);
-  assert.equal(report.migrated, artifacts.length - damaged, JSON.stringify(report));
-  assert.equal(report.regenerationRequired, damaged);
-  const cache = path.join(state, 'media-cache-v2');
-  const importedBytes = treeBytes(cache);
-  const renderStart = performance.now();
-  await pregenerate(batch, root);
-  await migration.refresh(getCache());
-  const regenerationMs = round(performance.now() - renderStart);
-  assert.equal(report.replacementsReady, damaged);
-  assert.deepEqual(originals(), legacyDigests);
-  console.log(JSON.stringify({ count, mediaSize, migrationMs, regenerationMs, migrated: report.migrated,
-    regenerationRequired: damaged, legacyBytes, importedBytes, completedBytes: treeBytes(cache) }));
-}
-
 async function main() {
   const addCapture = populate();
   Object.assign(process.env, { STASH_DATA_DIR: state, PREGENERATE_THUMBS: 'false',
     PREGENERATE_CONCURRENCY: '2', SESSION_COOKIE_SECURE: 'false', NODE_ENV: 'production' });
-  if (measureMigration) return benchmarkMigration();
   const peakStats = measureStatConcurrency();
   const mediaProcesses = countMediaProcesses();
   const server = appRequire('./server').app.listen(serve ? 7117 : 0, serve ? '0.0.0.0' : '127.0.0.1');

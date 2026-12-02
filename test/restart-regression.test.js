@@ -70,10 +70,10 @@ test('a restart rebuilds missing media and keeps the signed-in session, task lim
   let before;
   for (let attempt = 0; attempt < 200; attempt++) {
     before = (await (await get('/api/cache', session)).json()).tasks.mediaWorkers;
-    if (before.pending === 1) break;
+    if (before.pending === 2) break;
     await delay(25);
   }
-  assert.equal(before.pending, 1);
+  assert.equal(before.pending, 2);
   assert.equal(before.active, 0);
   assert.equal(before.paused, true);
   assert.equal((await get(thumbUrl, session)).status, 404);

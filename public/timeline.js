@@ -19,19 +19,28 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
   const days = new Map();
   const months = new Map();
   const picker = byId('monthPicker');
+  const pickerWrap = byId('monthPickerWrap');
   let visible = [];
   let frame = 0;
 
+  function syncFilterButtons() {
+    for (const button of filters.querySelectorAll('.bui-segmented-item[data-type]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.type === type));
+    }
+    window.StashUI?.syncSegmentedThumb?.(filters);
+  }
+
   function filterChanged() {
-    for (const button of filters.children) button.setAttribute('aria-pressed', String(button.dataset.type === type));
+    syncFilterButtons();
     scroller.scrollTop = 0;
     onFilter();
   }
+
   search.addEventListener('input', filterChanged);
-  filters.addEventListener('click', event => {
-    const button = event.target.closest('[data-type]');
-    if (!button || type === button.dataset.type) return;
-    type = button.dataset.type;
+  filters.addEventListener('bui:change', event => {
+    const nextType = event.detail?.item?.dataset.type || event.detail?.value;
+    if (!nextType || type === nextType) return;
+    type = nextType;
     filterChanged();
   });
 
@@ -49,39 +58,60 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
       else button.removeAttribute('aria-current');
     }
   }
+
   scroller.addEventListener('scroll', () => {
     if (!frame) frame = requestAnimationFrame(markMonth);
   }, { passive: true });
+
   function jump(key) {
     months.get(key)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }
+
   picker.addEventListener('change', () => jump(picker.value));
   index.addEventListener('click', event => jump(event.target.closest('button')?.dataset.month));
 
-  function state(title, message, action, callback) {
+  function state(iconName, title, message, action, callback) {
     const box = document.createElement('div');
-    box.className = 'collection-state';
+    box.className = 'bui-empty-state';
     box.setAttribute('role', 'status');
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'bui-empty-icon';
+    iconWrap.innerHTML = `<svg class="bui-icon bui-icon-lg" aria-hidden="true"><use href="/assets/library-icons.svg#${iconName}"></use></svg>`;
+
     const heading = document.createElement('h2');
+    heading.className = 'bui-empty-title';
     heading.textContent = title;
+
     const copy = document.createElement('p');
+    copy.className = 'bui-empty-desc';
     copy.textContent = message;
-    box.append(heading, copy);
+
+    box.append(iconWrap, heading, copy);
     if (action) {
+      const actions = document.createElement('div');
+      actions.className = 'bui-empty-actions';
       const button = document.createElement('button');
-      button.className = 'brand-button';
-      button.textContent = action;
+      button.type = 'button';
+      button.className = 'bui-btn bui-btn-primary bui-btn-sm';
+      const label = document.createElement('span');
+      label.className = 'bui-btn-label';
+      label.textContent = action;
+      button.append(label);
       button.addEventListener('click', callback);
-      box.append(button);
+      actions.append(button);
+      box.append(actions);
     }
     grid.replaceChildren(box);
   }
+
   function addDay(label, month, year) {
     const section = createCaptureDay(grid, label);
     if (!months.has(month)) {
       months.set(month, section);
       picker.add(new Option(month, month));
       const button = document.createElement('button');
+      button.type = 'button';
       if (index.lastElementChild?.dataset.year !== year) {
         const heading = document.createElement('span');
         heading.textContent = year;
@@ -96,6 +126,7 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
     days.set(label, section);
     return section;
   }
+
   function render(items, total, zone, append, health) {
     const query = search.value.trim().toLocaleLowerCase();
     const matches = items.filter(item => (type === 'all' || type === item.type) &&
@@ -115,16 +146,16 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
       (filtered && items.length < total ? ' in loaded results' : '');
     if (!visible.length) {
       if (!items.length && health !== 'healthy') {
-        state('Couldn’t load captures', 'Check the library connection and try again.', 'Try again', retry);
+        state('AlertCircle', 'Couldn’t load captures', 'Check the library connection or storage mount and try again.', 'Try again', retry);
       } else if (filtered) {
-        state('No matching captures', 'Try a different filename, game, or capture type.', 'Clear filters', () => {
+        state('SearchX', 'No matching captures', 'Try a different filename, game, or capture type.', 'Clear filters', () => {
           search.value = '';
           type = 'all';
           filterChanged();
           search.focus();
         });
       } else {
-        state('Your library is empty', 'New screenshots and videos will appear here.');
+        state('Images', 'Your library is empty', 'New screenshots and video clips will appear here automatically.');
       }
     }
     const options = zone ? { timeZone: zone } : {};
@@ -146,8 +177,12 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
       section.querySelector('.day-heading span').textContent = n + (n === 1 ? ' capture' : ' captures');
     }
     bindTiles(grid, visible);
-    picker.hidden = index.hidden = months.size < 2;
+    const hideMonths = months.size < 2;
+    index.hidden = hideMonths;
+    if (pickerWrap) pickerWrap.hidden = hideMonths;
+    else picker.hidden = hideMonths;
     markMonth();
   }
+
   return { render, items: () => visible };
 }

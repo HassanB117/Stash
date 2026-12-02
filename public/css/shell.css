@@ -1,0 +1,501 @@
+/* ==========================================================================
+ * Stash Shell & Navigation Layout (@layer layout)
+ * Floating BoardUI sidebar, topbar breadcrumbs, mobile drawer, route panels
+ * ========================================================================== */
+
+@layer layout {
+  .ui-icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .skip-library {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: var(--z-toast);
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-size: var(--text-body-2);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+    box-shadow: var(--shadow-md);
+    transform: translateY(-200%);
+  }
+
+  .skip-library:focus {
+    transform: translateY(0);
+  }
+
+  /* ── App Viewport Frame ──────────────────────────────────────────────── */
+  .library-app {
+    height: 100dvh;
+    min-height: 0;
+    display: flex;
+    gap: var(--shell-inset);
+    padding: var(--shell-inset);
+    overflow: hidden;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+  }
+
+  #desktopNav {
+    display: flex;
+    flex: none;
+    min-height: 0;
+  }
+
+  #workspace {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  #workspace:focus {
+    outline: none;
+  }
+
+  /* ── Floating BoardUI Sidebar ────────────────────────────────────────── */
+  .library-sidebar {
+    width: var(--sidebar-width);
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 12px;
+    overflow: hidden;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sidebar);
+    transition: width var(--duration-sidebar) var(--ease-sheet);
+  }
+
+  .library-sidebar.is-compact {
+    width: var(--sidebar-rail-width);
+    padding-inline: 10px;
+  }
+
+  .sidebar-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    padding: 2px;
+    margin: -2px;
+  }
+
+  .sidebar-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sidebar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    height: 38px;
+    margin-bottom: 22px;
+  }
+
+  .is-compact .sidebar-top {
+    flex-direction: column;
+    height: auto;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text-primary);
+    font-size: var(--text-headline);
+    font-weight: 660;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    text-decoration: none;
+    border-radius: var(--radius-md);
+  }
+
+  .brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-md);
+    background: transparent;
+    overflow: hidden;
+    flex: none;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .brand-mark > img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .mobile-mark {
+    display: none;
+    width: 28px;
+    height: 28px;
+  }
+
+  .sidebar-group {
+    display: grid;
+    gap: 3px;
+  }
+
+  .sidebar-games {
+    margin-top: 22px;
+  }
+
+  .sidebar-label {
+    margin: 0 8px 5px;
+    color: var(--text-tertiary);
+    font-size: var(--text-caption-2);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 34px;
+    padding-inline: 8px;
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    text-align: start;
+    color: var(--text-secondary);
+    font-size: var(--text-body-2);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    transition:
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease;
+  }
+
+  .sidebar-item > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-item svg,
+  .sidebar-item img {
+    flex: none;
+  }
+
+  .sidebar-item svg {
+    color: var(--icon-secondary);
+  }
+
+  .sidebar-item img {
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-xs);
+    object-fit: cover;
+  }
+
+  .sidebar-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .sidebar-item:hover svg {
+    color: var(--icon-primary);
+  }
+
+  .sidebar-item[aria-current="page"] {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  .sidebar-item[aria-current="page"] svg {
+    color: var(--icon-primary);
+  }
+
+  .sidebar-bottom {
+    padding-top: 12px;
+    margin-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .is-compact :is(.sidebar-label, .brand-name, .sidebar-item > span, .sidebar-games) {
+    display: none;
+  }
+
+  .is-compact .sidebar-item {
+    justify-content: center;
+    width: 38px;
+    padding-inline: 0;
+  }
+
+  /* ── Mobile Navigation Drawer ────────────────────────────────────────── */
+  #navDrawer {
+    position: fixed;
+    inset: 8px auto 8px 8px;
+    margin: 0;
+    padding: 0;
+    height: calc(100dvh - 16px);
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-xl);
+    opacity: 0;
+    transform: translateX(-16px);
+    transition:
+      opacity var(--duration-base) ease-out,
+      transform var(--duration-overlay) var(--ease-sheet);
+  }
+
+  #navDrawer[open] {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  @starting-style {
+    #navDrawer[open] {
+      opacity: 0;
+      transform: translateX(-16px);
+    }
+  }
+
+  #navDrawer::backdrop {
+    background: var(--scrim-drawer);
+    backdrop-filter: blur(2px);
+  }
+
+  #navDrawer .library-sidebar {
+    width: min(272px, 84vw);
+    border-radius: var(--radius-panel);
+  }
+
+  @media (pointer: coarse) {
+    .chrome-control {
+      width: 40px;
+      height: 40px;
+    }
+
+    .sidebar-item {
+      min-height: 40px;
+    }
+  }
+
+  /* ── Topbar Chrome & Breadcrumbs ─────────────────────────────────────── */
+  .library-bar {
+    min-height: 48px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--border-default);
+    padding: 0 var(--page-inset) 8px;
+  }
+
+  .bar-location,
+  .bar-actions {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .bar-actions {
+    gap: 6px;
+  }
+
+  .chrome-control {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    display: inline-grid;
+    place-items: center;
+    color: var(--icon-secondary);
+    transition:
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease,
+      transform 220ms var(--ease-press-release);
+  }
+
+  .chrome-control:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .chrome-control:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  .chrome-control:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  #menuButton {
+    display: none;
+  }
+
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--text-body-2);
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .breadcrumb-link {
+    color: var(--text-secondary);
+    text-decoration: none;
+    border-radius: var(--radius-xs);
+    padding: 2px 5px;
+    margin-inline: -5px;
+    transition: color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  }
+
+  .breadcrumb-link:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  .breadcrumb-current {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .breadcrumb-sep {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--text-tertiary);
+  }
+
+  /* Topbar search input (BoardUI search shell) */
+  .bar-search {
+    width: clamp(180px, 20vw, 280px);
+    margin-inline-end: 4px;
+  }
+
+  /* Library health warning banner */
+  .library-warning {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: var(--space-3) var(--page-inset) 0;
+    padding: 10px 14px;
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--status-warning-border);
+    background: var(--status-warning-bg);
+    color: var(--status-warning-fg);
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    font-weight: var(--weight-medium);
+  }
+
+  /* Tooltip border crispness in dark theme */
+  .dark .bui-tooltip {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-dropdown), var(--shadow-sm);
+  }
+
+  /* ── Route Panels ────────────────────────────────────────────────────── */
+  .tab-panel {
+    min-height: 0;
+    flex: 1;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  .tab-panel.active {
+    display: flex;
+  }
+
+  .panel-stack {
+    min-height: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .route-empty-wrap {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: var(--space-6) var(--page-inset);
+  }
+
+  .route-empty-wrap .bui-empty-state {
+    min-height: min(360px, 50dvh);
+  }
+
+  /* ── Responsive Mobile & Tablet Shell ────────────────────────────────── */
+  @media (max-width: 900px) {
+    .bar-search .bui-kbd {
+      display: none;
+    }
+  }
+
+  @media (max-width: 759px) {
+    .library-app {
+      padding: 0;
+      gap: 0;
+    }
+
+    #desktopNav,
+    .breadcrumb {
+      display: none;
+    }
+
+    #menuButton,
+    .mobile-mark {
+      display: inline-grid;
+    }
+
+    .library-bar {
+      min-height: 54px;
+      padding: 6px 12px;
+    }
+
+    .bar-location,
+    .bar-actions {
+      gap: 4px;
+    }
+
+    .bar-search {
+      width: auto;
+      max-width: 210px;
+      margin-inline-end: 0;
+    }
+  }
+}

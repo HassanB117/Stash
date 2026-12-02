@@ -5,13 +5,18 @@
   const card = $('shareCard');
   const mediaWrap = $('mediaWrap');
   const loading = $('loading');
+  const shareError = $('shareError');
+  const shareErrorDesc = $('shareErrorDesc');
   const statusLabel = $('statusLabel');
 
   function showMessage(text) {
-    loading.textContent = text;
-    loading.hidden = false;
+    loading.hidden = true;
     card.hidden = true;
-    statusLabel.textContent = 'ERROR';
+    if (shareError && shareErrorDesc) {
+      shareErrorDesc.textContent = text;
+      shareError.hidden = false;
+    }
+    statusLabel.textContent = 'Unavailable';
   }
 
   try {
@@ -27,19 +32,16 @@
     $('shareDownload').href = src;
     $('shareDownload').download = meta.name;
     const expires = new Date(meta.expiresAt);
-    // Update Meta
     $('filename').textContent = meta.name;
     $('fileType').textContent = (meta.type === 'video' ? 'Video' : 'Screenshot') + ' · ' + meta.name.split('.').pop().toUpperCase();
     $('expiry').textContent = 'Expires ' + expires.toLocaleString();
-    statusLabel.textContent = 'READY TO VIEW';
+    statusLabel.textContent = 'Ready to view';
 
-    // Insert Media
-    mediaWrap.innerHTML = '';
+    mediaWrap.replaceChildren();
     if (meta.type === 'video') {
-      const player = window.buildVideoPlayer(src);
-      mediaWrap.appendChild(player);
+      mediaWrap.appendChild(window.buildVideoPlayer(src));
     } else if (isJpegXr) {
-      statusLabel.textContent = 'SHARED JPEG XR';
+      statusLabel.textContent = 'Shared JPEG XR';
       mediaWrap.appendChild(window.buildJpegXrViewer(meta.name, '/s/' + token + '/rendition'));
     } else {
       const img = document.createElement('img');
@@ -49,9 +51,9 @@
     }
 
     loading.hidden = true;
+    if (shareError) shareError.hidden = true;
     card.hidden = false;
-    document.title = 'stash · ' + meta.name;
-
+    document.title = meta.name + ' · Stash';
   } catch (err) {
     console.error(err);
     showMessage('Could not load this capture. Reload to try again.');

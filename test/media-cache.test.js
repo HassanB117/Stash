@@ -20,14 +20,17 @@ function fixture(t) {
   const original = path.join(root, name);
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=32x24', '-frames:v', '1', original]);
   const jpeg = fs.readFileSync(original);
+  const webpFile = path.join(dir, 'sample.webp');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=32x24', '-frames:v', '1', '-c:v', 'libwebp', '-quality', '82', webpFile]);
+  const webp = fs.readFileSync(webpFile);
   const library = libraryIdentity(root);
-  const entry = kind => cacheEntry(describeSource(library, name), kind);
+  const entry = (kind, settings) => cacheEntry(describeSource(library, name), kind, settings);
   const store = new MediaCache(state);
   store.prepare(library);
   t.after(() => store.close());
-  const publish = (e, render = dest => fs.writeFileSync(dest, jpeg), current = () => true) =>
+  const publish = (e, render = dest => fs.writeFileSync(dest, e.category === 'thumbnail' ? webp : jpeg), current = () => true) =>
     store.publish(e, store.generation(e.category), render, current);
-  return { state, store, root, library, original, name, jpeg, entry, publish };
+  return { state, store, root, library, original, name, jpeg, webp, entry, publish };
 }
 
 test('pending and running jobs coalesce independently and failures back off per revision', async () => {
@@ -50,7 +53,7 @@ test('pending and running jobs coalesce independently and failures back off per 
 });
 
 test('render batches account for pause, retries, changing limits and skips', async () => {
-  const jobs = new BackgroundJobs(1, 300000, ['thumbnail', 'preview']);
+  const jobs = new BackgroundJobs(1, 300000, ['thumbnail', 'preview', 'rendition']);
   const gate = Promise.withResolvers();
   const attempts = [];
   const first = jobs.schedule('thumb', () => gate.promise, { kind: 'thumbnail' });
@@ -60,18 +63,18 @@ test('render batches account for pause, retries, changing limits and skips', asy
     if (attempts.length === 1) throw Object.assign(new Error('/private/library/token'), { code: 'ENOENT' });
     return false;
   }, { kind: 'preview', retryable: true });
-  const migration = jobs.schedule('legacy', () => true, { kind: 'migration' });
+  const rendition = jobs.schedule('rendition-job', () => true, { kind: 'rendition' });
   jobs.setConcurrency(2);
   assert.deepEqual(jobs.status(), { pending: 2, active: 1, workerLimit: 2 });
   assert.deepEqual(jobs.report().batch.kinds.preview, { total: 1, remaining: 1 });
   gate.resolve(true);
   await first;
   assert.deepEqual(jobs.status(), { pending: 2, active: 0, workerLimit: 2 });
-  assert.equal(jobs.report().batch.total, 2);
-  assert.equal(jobs.report().batch.remaining, 1);
+  assert.equal(jobs.report().batch.total, 3);
+  assert.equal(jobs.report().batch.remaining, 2);
   assert.deepEqual(attempts, []);
   jobs.setPaused(false);
-  await Promise.all([assert.rejects(preview, /private/), migration]);
+  await Promise.all([assert.rejects(preview, /private/), rendition]);
   assert.equal(jobs.report().batch.failed, 1);
   assert.equal(jobs.report().recentErrors[0].message, 'A required file or media tool was unavailable.');
   assert.equal(jobs.retryFailed(), 1);
@@ -81,22 +84,22 @@ test('render batches account for pause, retries, changing limits and skips', asy
   assert.equal(jobs.report().batch.skipped, 1);
   assert.equal(jobs.report().batch.remaining, 0);
   assert.equal(jobs.report().kinds.preview.failed, 1);
-  assert.equal(jobs.report().kinds.migration.completed, 1);
+  assert.equal(jobs.report().kinds.rendition.completed, 1);
 });
 
 test('readers see validated commits only and stale workers cannot undo a clear or replacement', async t => {
-  const { store, jpeg, original, entry, publish } = fixture(t);
+  const { store, jpeg, webp, original, entry, publish } = fixture(t);
   const thumb = entry('thumbnail');
   const rendition = entry('rendition');
   await publish(rendition);
   const gate = Promise.withResolvers();
   const writing = publish(thumb, async output => {
-    fs.writeFileSync(output, jpeg);
+    fs.writeFileSync(output, webp);
     await gate.promise;
   });
   assert.equal(store.has(thumb), false);
   const during = await store.survey({ cleanup: true });
-  assert.ok(during.temporaryBytes >= jpeg.length);
+  assert.ok(during.temporaryBytes >= webp.length);
   await store.clear('thumbnail');
   gate.resolve();
   assert.equal(await writing, false);
@@ -105,13 +108,13 @@ test('readers see validated commits only and stale workers cannot undo a clear o
   assert.equal(await publish(thumb), true);
   const retained = store.open(thumb);
   await store.clear('thumbnail');
-  try { assert.deepEqual(fs.readFileSync(retained.fd), jpeg); } finally { retained.close(); }
+  try { assert.deepEqual(fs.readFileSync(retained.fd), webp); } finally { retained.close(); }
   assert.deepEqual(fs.readFileSync(original), jpeg);
   await assert.rejects(publish(thumb, dest => fs.writeFileSync(dest, 'broken media')));
   assert.equal(store.has(thumb), false);
   const sourceGate = Promise.withResolvers();
   const obsolete = publish(thumb, async dest => {
-    fs.writeFileSync(dest, jpeg);
+    fs.writeFileSync(dest, webp);
     await sourceGate.promise;
   }, () => entry('thumbnail').key === thumb.key);
   fs.writeFileSync(original + '.replacement', jpeg);
@@ -175,10 +178,10 @@ test('statistics reconcile owned bytes, repair restored metadata and reclaim cor
   assert.ok(store.has(item));
   assert.equal(stats.categories.rendition.count, 1);
   assert.equal(stats.categories.rendition.bytes, jpeg.length + fs.statSync(path.join(objectDir, 'record.json')).size);
-  assert.equal(stats.legacyBytes, jpeg.length);
+  assert.equal(stats.legacyBytes, undefined);
   assert.equal(stats.temporaryBytes, 0);
   assert.equal(stats.orphanCount, null);
-  assert.equal(stats.totalBytes, stats.legacyBytes + stats.categories.rendition.bytes +
+  assert.equal(stats.totalBytes, stats.categories.rendition.bytes +
     fs.statSync(path.join(state, 'media-cache-v2', 'schema.json')).size);
   fs.writeFileSync(file, Buffer.alloc(jpeg.length));
   assert.equal(store.has(item), false);

@@ -107,10 +107,14 @@ test('JPEG XR original downloads and full-size previews obey share scope and sou
   try { assert.deepEqual(await thumbs.getImageMeta(rotatedView.path), { width: 360, height: 640 }); }
   finally { rotatedView.close(); }
 
-  const thumb = thumbs.lookup(root, relative, 'thumbnail');
+  const thumb = thumbs.lookup(root, relative, 'thumbnail', { width: 640 });
+  const thumb320 = thumbs.lookup(root, relative, 'thumbnail', { width: 320 });
   const rendition = thumbs.lookup(root, relative, 'rendition');
   try {
-    assert.deepEqual(await thumbs.getImageMeta(thumb.path), { width: 480, height: 270 });
+    assert.equal(thumb.ext, 'webp');
+    assert.equal(thumb320.ext, 'webp');
+    assert.deepEqual(await thumbs.getImageMeta(thumb.path), { width: 640, height: 360 });
+    assert.deepEqual(await thumbs.getImageMeta(thumb320.path), { width: 320, height: 180 });
     assert.deepEqual(await thumbs.getImageMeta(rendition.path), { width: 640, height: 360 });
     const rgb = execFileSync('ffmpeg', ['-v', 'error', '-i', rendition.path, '-frames:v', '1',
       '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1048576 });
@@ -120,8 +124,17 @@ test('JPEG XR original downloads and full-size previews obey share scope and sou
       const samples = rgb.subarray(3 * (640 * y + x), 3 * (640 * y + x) + 3);
       for (const actual of samples) assert.ok(Math.abs(actual - expected) <= 4, String(actual) + ' vs ' + expected);
     }
+    const thumbRgb = execFileSync('ffmpeg', ['-v', 'error', '-i', thumb.path, '-frames:v', '1',
+      '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { maxBuffer: 1048576 });
+    for (const [i, expected] of [0, 118, 225, 240, 250, 254].entries()) {
+      const x = 40 + 80 * i;
+      const y = 180;
+      const samples = thumbRgb.subarray(3 * (640 * y + x), 3 * (640 * y + x) + 3);
+      for (const actual of samples) assert.ok(Math.abs(actual - expected) <= 8, 'WebP SDR tone map: ' + actual + ' vs ' + expected);
+    }
   } finally {
     thumb?.close();
+    thumb320?.close();
     rendition?.close();
   }
 

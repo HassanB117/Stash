@@ -89,8 +89,8 @@ verify_runtime() {
   for attempt in $(seq 1 40); do
     if [ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy ] &&
       docker exec --user "$uid:$gid" "$container" sh -ec '
-        set -- /app/data/media-cache-v2/thumbnail/[0-9a-f]*/output.jpg
-        test "$#" = 3 && test -s "$1" && test -s "$2" && test -s "$3" &&
+        set -- /app/data/media-cache-v2/thumbnail/[0-9a-f]*/output.webp
+        test "$#" = 6 && test -s "$1" && test -s "$2" && test -s "$3" && test -s "$4" && test -s "$5" && test -s "$6" &&
         test -s /app/data/media-cache-v2/preview/[0-9a-f]*/output.mp4 || exit 1
         set -- /app/data/media-cache-v2/rendition/[0-9a-f]*/output.jpg
         test "$#" = 2 && test -s "$1" && test -s "$2"
@@ -118,7 +118,6 @@ verify_runtime() {
     test "$(stat -c %a /app/data)" = 700
     sha256sum -c /app/data/originals.sha256
     sha256sum -c /app/data/legacy.sha256
-    grep -q "legacy-v1/" /app/data/media-cache-v2/thumbnail/*/record.json
     grep -q "Game/image.jxr" /app/data/favorites.json
     grep -q "/captures/Game/image.jxr" /app/data/shares.json
     test -s /app/data/session.secret
@@ -148,7 +147,7 @@ verify_runtime 1000 1000
 docker logs "$container" 2>&1 | grep -q 'hardware mode selected but no hardware encoder available - using software'
 docker exec --user 1000:1000 "$container" sh -ec '
   sha256sum /app/data/config.json /app/data/favorites.json /app/data/shares.json /app/data/session.secret \
-    /app/data/media-cache-v2/thumbnail/*/output.jpg /app/data/media-cache-v2/preview/*/output.mp4 /app/data/media-cache-v2/rendition/*/output.jpg > /app/data/persisted.sha256
+    /app/data/media-cache-v2/thumbnail/*/output.webp /app/data/media-cache-v2/preview/*/output.mp4 /app/data/media-cache-v2/rendition/*/output.jpg > /app/data/persisted.sha256
 '
 docker rm -f "$container" >/dev/null
 container=''

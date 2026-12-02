@@ -4,7 +4,17 @@ const path = require('path');
 const fs = require('fs');
 const { BackgroundJobs } = require('./lib/background-jobs');
 const { MediaCache } = require('./lib/media-cache');
-const { libraryIdentity, describeSource, withPinnedSource, cacheEntry } = require('./lib/cache-identity');
+const {
+  THUMB_WIDTHS,
+  DEFAULT_THUMB_WIDTH,
+  normalizeThumbWidth,
+  libraryIdentity,
+  describeSource,
+  withPinnedSource,
+  cacheEntry,
+  legacyEntriesFor,
+} = require('./lib/cache-identity');
+const { selectVideoMoment } = require('./lib/video-moment');
 const { execFile } = require('child_process');
 const { probeMedia } = require('./lib/media-probe');
 const { compareCaptures } = require('./lib/capture-dates');
@@ -17,8 +27,9 @@ const {
   probeMediaTools,
 } = require('./lib/runtime');
 
-const THUMB_SIZE = 480;
-const PREV_W = THUMB_SIZE;
+const PREV_W = 480;
+const PREV_MAX_FPS = 24;
+const WEBP_QUALITY = 85;
 
 function readPositiveIntEnv(name, fallback) {
   const value = Number(process.env[name]);
@@ -29,12 +40,13 @@ const MAX_RENDER_WORKERS = 8;
 const PREGENERATE_CONCURRENCY = Math.max(1, Math.min(MAX_RENDER_WORKERS, readPositiveIntEnv('PREGENERATE_CONCURRENCY', 3)));
 const RENDER_FAILURE_BACKOFF_MS = readPositiveIntEnv('RENDER_FAILURE_BACKOFF_MS', 30 * 60 * 1000);
 
-const DEFAULT_PREVIEW_FILTER = `scale=${PREV_W}:-2:flags=bicubic`;
-// mjpeg requires even dims for yuvj420p output.
-const THUMB_SCALE_FILTER =
-  `scale='min(iw,${THUMB_SIZE})':'min(ih,${THUMB_SIZE})':` +
-  `force_original_aspect_ratio=decrease:force_divisible_by=2`;
-const SOFTWARE_ENCODE_ARGS = ['-c:v', 'libx264', '-preset', 'fast', '-crf', '26'];
+const DEFAULT_PREVIEW_FILTER = `scale='min(iw,${PREV_W})':-2:flags=lanczos`;
+function thumbScaleFilter(width = DEFAULT_THUMB_WIDTH) {
+  const w = normalizeThumbWidth(width);
+  return `scale='min(iw,${w})':-2:flags=lanczos`;
+}
+const WEBP_OUTPUT_ARGS = ['-c:v', 'libwebp', '-quality', String(WEBP_QUALITY), '-compression_level', '4', '-pix_fmt', 'yuv420p', '-f', 'webp'];
+const SOFTWARE_ENCODE_ARGS = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '26', '-maxrate', '850k', '-bufsize', '1700k', '-g', '48'];
 const YUV420_OUTPUT_ARGS = ['-pix_fmt', 'yuv420p'];
 const AUTO_HARDWARE_DEVICE = 'auto';
 
@@ -299,14 +311,13 @@ function mediaInputArgs(formats, src) {
     '-max_pixels', '67108864', '-max_alloc', '134217728', '-threads', '2', '-i', src];
 }
 
-async function makeImageThumb(src, dest) {
+async function makeImageThumb(src, dest, width = DEFAULT_THUMB_WIDTH) {
   await runFfmpeg([
     '-hide_banner', '-loglevel', 'error',
     ...mediaInputArgs(imageInputFormats, src),
-    '-vf', THUMB_SCALE_FILTER,
+    '-vf', thumbScaleFilter(width),
     '-frames:v', '1',
-    '-q:v', '4',
-    '-f', 'image2',
+    ...WEBP_OUTPUT_ARGS,
     '-y', dest,
   ], 30000);
   return 'FFmpeg';
@@ -314,14 +325,14 @@ async function makeImageThumb(src, dest) {
 
 // ── Video thumb + preview ──────────────────────────────────────────────
 
-function runVideoThumbFfmpeg(src, dest, seekSeconds) {
+function runVideoThumbFfmpeg(src, dest, seekSeconds, width = DEFAULT_THUMB_WIDTH) {
   const args = ['-hide_banner', '-loglevel', 'error'];
   if (seekSeconds > 0) args.push('-ss', String(seekSeconds));
   args.push(
     ...mediaInputArgs(videoInputFormats, src),
     '-frames:v', '1',
-    '-vf', THUMB_SCALE_FILTER,
-    '-q:v', '4',
+    '-vf', thumbScaleFilter(width),
+    ...WEBP_OUTPUT_ARGS,
     '-y', dest,
   );
   return runFfmpeg(args, 30000);
@@ -330,30 +341,39 @@ function runVideoThumbFfmpeg(src, dest, seekSeconds) {
 async function makeVideoThumb(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
   const runThumb = options.runVideoThumb || runVideoThumbFfmpeg;
-  // Frames near t=0 can be black or a title card; try t=1s first.
+  const width = normalizeThumbWidth(options.width);
+  const seekSeconds = Number.isFinite(options.seekSeconds) ? Math.max(0, options.seekSeconds) : 1;
+  // Frames near t=0 can be black or a title card; try the chosen moment first.
   // Some ffmpeg builds exit successfully without writing a frame when a short
   // video ends exactly at the seek position, so verify the output as well.
-  try {
-    await runThumb(src, dest, 1);
-    if (await hasRenderedOutput(dest)) return;
-  } catch {}
-  await fs.promises.unlink(dest).catch(() => {});
-  await runThumb(src, dest, 0);
+  if (seekSeconds > 0) {
+    try {
+      await runThumb(src, dest, seekSeconds, width);
+      if (await hasRenderedOutput(dest)) return;
+    } catch {}
+    await fs.promises.unlink(dest).catch(() => {});
+  }
+  await runThumb(src, dest, 0, width);
 }
 
-function buildPreviewArgs(src, dest, choice) {
-  return [
+function buildPreviewArgs(src, dest, choice, seekSeconds = 0) {
+  const args = [
     '-hide_banner', '-loglevel', 'error',
     ...choice.inputArgs,
+  ];
+  if (seekSeconds > 0) args.push('-ss', String(seekSeconds));
+  args.push(
     ...mediaInputArgs(videoInputFormats, src),
     '-t', '2',
+    '-fpsmax', String(PREV_MAX_FPS),
     '-vf', choice.filter,
     ...choice.args,
     ...choice.outputArgs,
     '-an',
     '-movflags', '+faststart',
     '-y', dest,
-  ];
+  );
+  return args;
 }
 
 const SOFTWARE_PREVIEW_CHOICE = {
@@ -365,33 +385,52 @@ const SOFTWARE_PREVIEW_CHOICE = {
   hardware: false,
 };
 
-async function makeVideoPreview(src, dest) {
+async function makeVideoPreview(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+  const seekSeconds = Number.isFinite(options.seekSeconds) ? Math.max(0, options.seekSeconds) : 0;
   const chosen = await pickVideoEncodeArgs();
   try {
-    await runFfmpeg(buildPreviewArgs(src, dest, chosen), 60000);
-    return chosen;
+    await runFfmpeg(buildPreviewArgs(src, dest, chosen, seekSeconds), 60000);
+    if (await hasRenderedOutput(dest)) return chosen;
+    // Short clip seek edge fallback to t=0
+    if (seekSeconds > 0) {
+      await fs.promises.unlink(dest).catch(() => {});
+      await runFfmpeg(buildPreviewArgs(src, dest, chosen, 0), 60000);
+      return chosen;
+    }
+    throw new Error('Empty preview output');
   } catch (err) {
-    if (!chosen.hardware) throw err;
+    if (!chosen.hardware) {
+      if (seekSeconds > 0) {
+        await fs.promises.unlink(dest).catch(() => {});
+        await runFfmpeg(buildPreviewArgs(src, dest, chosen, 0), 60000);
+        return chosen;
+      }
+      throw err;
+    }
     // Transient hardware-encoder failure (e.g. NVENC session-limit while a game
     // is recording). Retry once in software so we don't lock this file out of
     // preview generation via the render-failure backoff.
     term.logWarn('render', `${chosen.encoder} failed (${err.message}) - retrying in software`);
-    await runFfmpeg(buildPreviewArgs(src, dest, SOFTWARE_PREVIEW_CHOICE), 60000);
+    await runFfmpeg(buildPreviewArgs(src, dest, SOFTWARE_PREVIEW_CHOICE, seekSeconds), 60000);
     return SOFTWARE_PREVIEW_CHOICE;
   }
 }
 
-// ── Background cache work ───────────────────────────────────────────────
-const { Migration } = require('./lib/cache-migration');
-const migration = new Migration();
-
-function migrateLegacy(root, currentRoot, generations) {
-  return migration.run({ store: getCache(), root, currentRoot, generations, entryFor,
-    runJob: (key, work) => jobs.schedule(key, work, { kind: 'migration' }),
-    log: status => term.logInfo('migration', JSON.stringify(status)) });
+// Bounded in-memory cache so 320w poster, 640w poster, and 2 s hover share
+// one deterministic moment selection per source signature.
+const videoMomentCache = new Map();
+function getVideoMoment(source, pinnedPath) {
+  const key = source.namespace + '/' + source.relative + '/' + source.signature.join('/');
+  const cached = videoMomentCache.get(key);
+  if (cached) return cached;
+  const promise = selectVideoMoment(pinnedPath).catch(() => 0);
+  videoMomentCache.set(key, promise);
+  if (videoMomentCache.size > 2000) videoMomentCache.delete(videoMomentCache.keys().next().value);
+  return promise;
 }
 
+// ── Background cache work ───────────────────────────────────────────────
 const jobs = new BackgroundJobs(PREGENERATE_CONCURRENCY, RENDER_FAILURE_BACKOFF_MS, ['thumbnail', 'preview', 'rendition']);
 const actualEngines = {};
 let cache;
@@ -407,9 +446,22 @@ function getCache() {
   return cache;
 }
 
-function entryFor(library, relative, category) {
+function getCacheRevision() {
+  return cache ? cache.revision : 0;
+}
+
+function entryFor(library, relative, category, options = {}) {
   const source = describeSource(library, relative);
-  return source && cacheEntry(source, category, { mode: renderMode, device: hardwareDevice });
+  return source && cacheEntry(source, category, { mode: renderMode, device: hardwareDevice, width: options.width });
+}
+
+function activeEntriesFor(library, relative, category) {
+  const source = describeSource(library, relative);
+  if (!source) return null;
+  if (category === 'thumbnail') {
+    return THUMB_WIDTHS.map(width => cacheEntry(source, category, { width }));
+  }
+  return [cacheEntry(source, category, { mode: renderMode, device: hardwareDevice })];
 }
 
 async function maintainCache(root, canClean) {
@@ -418,7 +470,7 @@ async function maintainCache(root, canClean) {
   store.prepare(library);
   return store.survey({ cleanup: true, canClean, replacementFor: record => {
     if (record.source.namespace !== library.namespace) return null;
-    return entryFor(library, record.source.relative, record.category);
+    return activeEntriesFor(library, record.source.relative, record.category);
   } });
 }
 
@@ -426,11 +478,27 @@ function matchesAuthorizedSource(actual, expected) {
   return !expected || actual.relative === expected.relative && actual.signature.join('/') === expected.signature.join('/');
 }
 
-function lookup(root, relative, category, { exact = false, library = libraryIdentity(root), source } = {}) {
-  getCache().prepare(library);
-  const entry = entryFor(library, relative, category);
+function lookup(root, relative, category, { exact = false, library = libraryIdentity(root), source, width, allowFallback = true } = {}) {
+  const store = getCache();
+  store.prepare(library);
+  const targetWidth = category === 'thumbnail' ? normalizeThumbWidth(width) : undefined;
+  const entry = entryFor(library, relative, category, { width: targetWidth });
   if (!entry || (exact && entry.source.relative !== relative) || !matchesAuthorizedSource(entry.source, source)) return null;
-  return getCache().open(entry);
+  const primary = store.open(entry);
+  if (primary || !allowFallback) return primary;
+
+  if (category === 'thumbnail') {
+    // Serve the sibling WebP width if ready before falling back to v2.0.0 JPEG.
+    const altWidth = targetWidth === 320 ? 640 : 320;
+    const sibling = store.open(cacheEntry(entry.source, 'thumbnail', { width: altWidth }));
+    if (sibling) return sibling;
+  }
+
+  for (const legacy of legacyEntriesFor(entry.source, category, { mode: renderMode, device: hardwareDevice })) {
+    const file = store.open(legacy, { ext: legacy.ext });
+    if (file) return file;
+  }
+  return null;
 }
 
 function lookupCompanionRendition(root, pair, { library = libraryIdentity(root), source: authorized } = {}) {
@@ -451,7 +519,7 @@ async function renderEntry(store, library, root, entry, generation, currentRoot,
     try {
       if (!currentRoot() || libraryIdentity(root).namespace !== library.namespace) return false;
       const source = describeSource(library, entry.source.relative);
-      if (!source || cacheEntry(source, entry.category, { mode: renderMode, device: hardwareDevice, companion }).key !== entry.key) return false;
+      if (!source || cacheEntry(source, entry.category, { mode: renderMode, device: hardwareDevice, width: entry.width, companion }).key !== entry.key) return false;
       if (!companion) return true;
       const png = describeSource(library, companion.path);
       return png?.relative === companion.path && png.signature.join('/') === companion.signature.join('/');
@@ -470,18 +538,22 @@ async function renderEntry(store, library, root, entry, generation, currentRoot,
           return 'Verified SDR companion';
         });
       }
-      if (entry.category === 'preview') return (await makeVideoPreview(source, output)).encoder;
+      if (entry.category === 'preview') {
+        const seekSeconds = await getVideoMoment(entry.source, source);
+        return (await makeVideoPreview(source, output, { seekSeconds })).encoder;
+      }
       if (/\.(mp4|webm|mov)$/i.test(original)) {
-        await makeVideoThumb(source, output);
+        const seekSeconds = await getVideoMoment(entry.source, source);
+        await makeVideoThumb(source, output, { seekSeconds, width: entry.width });
         return 'FFmpeg';
       }
       if (path.extname(original).toLowerCase() === '.jxr') {
         const input = path.join(tmpDir, 'input.jxr');
         fs.symlinkSync(source, input);
-        try { return await renderJpegXr(input, output, entry.category, tmpDir); }
+        try { return await renderJpegXr(input, output, entry.category, tmpDir, { width: entry.width }); }
         finally { fs.unlinkSync(input); }
       }
-      return await makeImageThumb(source, output);
+      return await makeImageThumb(source, output, entry.width);
     });
     return engine;
   }, current);
@@ -526,13 +598,17 @@ async function pregenerate(capturesMap, root, { limit = Infinity, category, skip
       if (category && category !== kind) continue;
       const companion = kind === 'rendition' ? selectCompanion(file.path) : null;
       if (companion && store.has(cacheEntry(source, kind))) continue;
-      const entry = cacheEntry(source, kind, { mode: renderMode, device: hardwareDevice, companion });
+      const entries = kind === 'thumbnail'
+        ? THUMB_WIDTHS.map(width => cacheEntry(source, kind, { width }))
+        : [cacheEntry(source, kind, { mode: renderMode, device: hardwareDevice, companion })];
       const generation = generations.get(kind);
-      const jobKey = entry.key + '/' + generation;
-      if (generation !== store.generation(kind) || store.clearing.has(kind) || store.has(entry) || jobs.inBackoff(jobKey)) continue;
-      scheduled = true;
-      const run = renderJob(store, library, root, entry, generation, currentRoot, companion);
-      pending.push(jobs.schedule(jobKey, run, { kind, retryable: true }).catch(() => {}));
+      for (const entry of entries) {
+        const jobKey = entry.key + '/' + generation;
+        if (generation !== store.generation(kind) || store.clearing.has(kind) || store.has(entry) || jobs.inBackoff(jobKey)) continue;
+        scheduled = true;
+        const run = renderJob(store, library, root, entry, generation, currentRoot, companion);
+        pending.push(jobs.schedule(jobKey, run, { kind, retryable: true }).catch(() => {}));
+      }
     }
     if (scheduled) selected++;
     if (pending.length >= 2 * jobs.concurrency) {
@@ -554,6 +630,7 @@ async function getImageMeta(src) {
 
 module.exports = {
   getCache,
+  getCacheRevision,
   getMediaWorkerStatus: () => jobs.report(),
   setMediaWorkersPaused: paused => jobs.setPaused(paused),
   retryFailedRenders: () => jobs.retryFailed(),
@@ -561,8 +638,6 @@ module.exports = {
   setRenderConcurrency,
   MAX_RENDER_WORKERS,
   renderEngineStatus,
-  migration,
-  migrateLegacy,
   maintainCache,
   lookup,
   jpegXrStatus,

@@ -1,0 +1,1391 @@
+/* ==========================================================================
+ * Stash Design System — Reusable BoardUI Components (1:1 Figma metrics)
+ * ========================================================================== */
+
+@layer components {
+
+  /* ========================================================================
+   * 1. Buttons (BoardUI node 3656:13819)
+   *    md: h=36, p=8, r=10, icon=20, label px=4
+   *    sm: h=32, px=8 py=6, r=8, icon=18, label px=2
+   *    xs: h=24, px=8, r=4, icon=14, label px=2
+   * ======================================================================== */
+  .bui-btn {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    user-select: none;
+    text-decoration: none;
+    text-transform: none;
+    letter-spacing: normal;
+    font-family: var(--font-sans);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+
+    /* Default size = md */
+    height: 36px;
+    padding: 8px;
+    border-radius: var(--radius-2lg);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+
+    /* BoardUI press motion: fast color/shadow, soft spring-back scale */
+    transition:
+      background-color var(--button-transition-ms) ease,
+      border-color var(--button-transition-ms) ease,
+      box-shadow var(--button-transition-ms) ease,
+      color var(--button-transition-ms) ease,
+      transform 420ms var(--ease-press-release);
+  }
+
+  .bui-btn:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.98);
+    transition-duration: 150ms, 150ms, 150ms, 150ms, 220ms;
+  }
+
+  .bui-btn:disabled,
+  .bui-btn[aria-disabled="true"] {
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .bui-btn > .bui-btn-label {
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 4px;
+  }
+
+  .bui-btn > .bui-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Sizes */
+  .bui-btn-sm {
+    height: 32px;
+    padding: 6px 8px;
+    border-radius: var(--radius-md);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+  }
+  .bui-btn-sm > .bui-btn-label { padding-inline: 2px; }
+  .bui-btn-sm > .bui-icon { width: 18px; height: 18px; }
+
+  .bui-btn-xs {
+    height: 24px;
+    padding: 0 8px;
+    gap: 1px;
+    border-radius: var(--radius-xs);
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-caption-1);
+  }
+  .bui-btn-xs > .bui-btn-label { padding-inline: 2px; }
+  .bui-btn-xs > .bui-icon { width: 14px; height: 14px; }
+
+  /* Icon-only square overrides (BoardUI exact) */
+  .bui-btn-icon { width: 36px; padding: 0; }
+  .bui-btn-icon.bui-btn-sm { width: 32px; padding: 0; }
+  .bui-btn-icon.bui-btn-xs { width: 24px; padding: 0; }
+
+  /* Primary variant (gradient crossfade via ::before) */
+  .bui-btn-primary {
+    background-image: var(--gradient-button-primary);
+    color: var(--text-on-accent);
+    box-shadow: var(--shadow-xs);
+  }
+
+  .bui-btn-primary::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-image: var(--gradient-button-primary-hover);
+    opacity: 0;
+    transition: opacity var(--button-transition-ms) ease;
+  }
+
+  .bui-btn-primary:hover:not(:disabled):not([aria-disabled="true"])::before {
+    opacity: 1;
+  }
+
+  .bui-btn-primary:active:not(:disabled):not([aria-disabled="true"]) {
+    background-image: var(--gradient-button-primary-active);
+  }
+  .bui-btn-primary:active:not(:disabled):not([aria-disabled="true"])::before {
+    opacity: 0;
+  }
+
+  .bui-btn-primary:disabled,
+  .bui-btn-primary[aria-disabled="true"] {
+    background-image: var(--gradient-button-primary-disabled);
+    color: var(--button-primary-disabled-fg);
+    box-shadow: none;
+  }
+  .bui-btn-primary:disabled::before,
+  .bui-btn-primary[aria-disabled="true"]::before {
+    opacity: 0;
+  }
+
+  /* Secondary variant */
+  .bui-btn-secondary {
+    background: var(--button-secondary-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--button-secondary-border);
+    box-shadow: var(--shadow-2xs);
+  }
+  .bui-btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--button-secondary-hover);
+    border-color: var(--border-strong);
+  }
+  .bui-btn-secondary:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--button-secondary-active);
+  }
+  .bui-btn-secondary:disabled,
+  .bui-btn-secondary[aria-disabled="true"] {
+    background: var(--bg-surface);
+    color: var(--input-disabled-fg);
+    border-color: var(--border-subtle);
+    box-shadow: none;
+  }
+
+  /* Ghost variant */
+  .bui-btn-ghost {
+    background: var(--button-ghost-bg);
+    color: var(--button-ghost-fg);
+  }
+  .bui-btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--button-ghost-hover);
+  }
+  .bui-btn-ghost:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--button-ghost-active);
+  }
+  .bui-btn-ghost:disabled,
+  .bui-btn-ghost[aria-disabled="true"] {
+    color: var(--input-disabled-fg);
+  }
+  .bui-btn-ghost[aria-pressed="true"],
+  .bui-btn-secondary[aria-pressed="true"] {
+    background: var(--accent-fill);
+    color: var(--accent-text);
+    border-color: var(--accent-border);
+  }
+
+  /* Danger variant (gradient crossfade via ::before) */
+  .bui-btn-danger {
+    background-image: var(--gradient-button-danger);
+    color: var(--text-on-accent);
+    box-shadow: var(--shadow-xs);
+  }
+  .bui-btn-danger::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-image: var(--gradient-button-danger-hover);
+    opacity: 0;
+    transition: opacity var(--button-transition-ms) ease;
+  }
+  .bui-btn-danger:hover:not(:disabled):not([aria-disabled="true"])::before {
+    opacity: 1;
+  }
+  .bui-btn-danger:active:not(:disabled):not([aria-disabled="true"]) {
+    background-image: var(--gradient-button-danger-active);
+  }
+  .bui-btn-danger:active:not(:disabled):not([aria-disabled="true"])::before {
+    opacity: 0;
+  }
+  .bui-btn-danger:disabled,
+  .bui-btn-danger[aria-disabled="true"] {
+    background-image: var(--gradient-button-danger-disabled);
+    color: var(--button-danger-disabled-fg);
+    box-shadow: none;
+  }
+  .bui-btn-danger:disabled::before,
+  .bui-btn-danger[aria-disabled="true"]::before {
+    opacity: 0;
+  }
+
+  /* Danger subtle (ghost-danger for secondary destructive actions) */
+  .bui-btn-danger-ghost {
+    background: transparent;
+    color: var(--status-danger-fg);
+    border: 1px solid var(--status-danger-border);
+  }
+  .bui-btn-danger-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--status-danger-bg);
+  }
+
+  /* Button group */
+  .bui-btn-group {
+    display: inline-flex;
+    align-items: center;
+  }
+  .bui-btn-group > .bui-btn {
+    border-radius: 0;
+  }
+  .bui-btn-group > .bui-btn:first-child {
+    border-start-start-radius: var(--radius-md);
+    border-end-start-radius: var(--radius-md);
+  }
+  .bui-btn-group > .bui-btn:last-child {
+    border-start-end-radius: var(--radius-md);
+    border-end-end-radius: var(--radius-md);
+  }
+  .bui-btn-group > .bui-btn + .bui-btn {
+    margin-inline-start: -1px;
+  }
+  .bui-btn-group > .bui-btn:focus-visible {
+    z-index: 2;
+  }
+
+  /* ========================================================================
+   * 2. Form Fields, Inputs, Search, Select & Kbd (BoardUI node 3665:1849)
+   *    md: h=36, r=10  |  sm: h=32, r=8
+   * ======================================================================== */
+  .bui-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .bui-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .bui-label {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+  }
+
+  .bui-hint {
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    color: var(--text-secondary);
+  }
+
+  .bui-error-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    color: var(--status-danger-fg);
+    font-weight: var(--weight-medium);
+  }
+
+  .bui-input-shell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--radius-2lg);
+    background: var(--input-bg);
+    border: 1px solid var(--border-default);
+    color: var(--icon-secondary);
+    box-shadow: var(--shadow-2xs);
+    transition:
+      background-color var(--input-transition-ms) ease,
+      border-color var(--input-transition-ms) ease,
+      box-shadow var(--input-transition-ms) ease;
+  }
+
+  .bui-input-shell-sm {
+    height: 32px;
+    padding: 0 8px;
+    border-radius: var(--radius-md);
+  }
+
+  .bui-input-shell:hover:not(.is-disabled):not(.is-invalid):not(:focus-within) {
+    border-color: var(--border-strong);
+  }
+
+  .bui-input-shell:focus-within:not(.is-disabled) {
+    border-color: var(--focus-ring);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus-ring) 26%, transparent);
+  }
+
+  .bui-input-shell.is-invalid {
+    border-color: var(--status-danger-fg);
+    background: var(--input-invalid-bg);
+  }
+  .bui-input-shell.is-invalid:focus-within {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-danger-fg) 26%, transparent);
+  }
+
+  .bui-input-shell.is-disabled,
+  .bui-input-shell:has(:disabled) {
+    background: var(--input-disabled-bg);
+    border-color: var(--border-subtle);
+    color: var(--input-disabled-fg);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+
+  .bui-input {
+    min-width: 0;
+    flex: 1;
+    height: 100%;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    outline: none;
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    letter-spacing: normal;
+    color: var(--text-primary);
+  }
+
+  .bui-input.bui-mono {
+    font-family: var(--font-mono);
+  }
+
+  .bui-input:focus,
+  .bui-input:focus-visible {
+    border: 0;
+    box-shadow: none;
+    outline: none;
+  }
+
+  .bui-input-shell-sm .bui-input {
+    font-size: var(--text-body-2);
+  }
+
+  .bui-input::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  .bui-input:disabled {
+    color: var(--input-disabled-fg);
+    cursor: not-allowed;
+  }
+
+  /* Native search clear button hidden in favor of our crisp button */
+  .bui-input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .bui-input-clear {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    min-height: 0;
+    padding: 0;
+    border-radius: var(--radius-xs);
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text-secondary);
+    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+  .bui-input-clear:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .bui-input-shell:has(.bui-input:placeholder-shown) .bui-input-clear {
+    display: none;
+  }
+  .bui-input-shell:has(.bui-input:not(:placeholder-shown)) .bui-kbd {
+    display: none;
+  }
+
+  /* Styled native Select inside BoardUI shell */
+  .bui-select-shell {
+    position: relative;
+    padding-inline-end: 28px;
+  }
+
+  .bui-select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    background-image: none;
+    border: 0;
+    box-shadow: none;
+    outline: none;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 34px;
+    letter-spacing: normal;
+    cursor: pointer;
+  }
+
+  .bui-select:focus,
+  .bui-select:focus-visible {
+    border: 0;
+    box-shadow: none;
+    outline: none;
+  }
+
+  .bui-select::-ms-expand {
+    display: none;
+  }
+
+  .bui-select::picker-icon {
+    display: none;
+  }
+
+  .bui-input-shell-sm .bui-select {
+    font-size: var(--text-body-2);
+    line-height: 30px;
+  }
+
+  .bui-select:disabled {
+    color: var(--input-disabled-fg);
+    cursor: not-allowed;
+  }
+
+  .bui-select option {
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+  }
+
+  .bui-select-chevron {
+    position: absolute;
+    inset-inline-end: 8px;
+    pointer-events: none;
+    color: var(--icon-secondary);
+  }
+
+  /* Kbd shortcut chip (BoardUI node 3731:2955) */
+  .bui-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    border-radius: var(--radius-full);
+    background: var(--kbd-bg);
+    color: var(--kbd-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* ========================================================================
+   * 3. Switches, Switch Cards & Radio Cards
+   * ======================================================================== */
+  .bui-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 38px;
+    height: 22px;
+    min-height: 0;
+    padding: 2px;
+    flex: none;
+    text-transform: none;
+    letter-spacing: normal;
+    border-radius: var(--radius-full);
+    background: var(--switch-track-bg);
+    transition: background-color var(--duration-base) var(--ease-standard);
+  }
+
+  .bui-switch:hover:not(:disabled) {
+    background: var(--switch-track-hover);
+  }
+
+  .bui-switch[aria-checked="true"] {
+    background: var(--switch-track-checked);
+  }
+  .bui-switch[aria-checked="true"]:hover:not(:disabled) {
+    background: var(--color-accent-400);
+  }
+
+  .bui-switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .bui-switch-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-full);
+    background: var(--switch-thumb-bg);
+    box-shadow: var(--shadow-xs);
+    transform: translateX(0);
+    transition: transform var(--duration-base) var(--ease-sheet);
+  }
+
+  .bui-switch[aria-checked="true"] .bui-switch-thumb {
+    transform: translateX(16px);
+  }
+
+  /* Switch Card (bordered settings row) */
+  .bui-switch-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-card);
+    transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  }
+
+  .bui-switch-card:hover {
+    border-color: var(--border-strong);
+  }
+
+  .bui-switch-card-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .bui-switch-card-title {
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+  }
+
+  .bui-switch-card-desc {
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    color: var(--text-secondary);
+  }
+
+  /* Radio Card (Rendering engine / Theme choice) */
+  .bui-radio-group {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .bui-radio-card {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+    transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  }
+
+  .bui-radio-card:hover:not(:has(input:disabled)) {
+    border-color: var(--border-strong);
+    background: var(--bg-hover);
+  }
+
+  .bui-radio-card:has(input:checked) {
+    border-color: var(--accent-indicator);
+    background: var(--accent-fill);
+  }
+
+  .bui-radio-card:has(input:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .bui-radio-card input[type="radio"] {
+    appearance: none;
+    -webkit-appearance: none;
+    margin-top: 2px;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    border-radius: var(--radius-full);
+    border: 1.5px solid var(--border-strong);
+    background: var(--bg-elevated);
+    display: grid;
+    place-items: center;
+    transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+  }
+
+  .bui-radio-card input[type="radio"]::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-full);
+    background: var(--text-on-accent);
+    transform: scale(0);
+    transition: transform var(--duration-fast) var(--ease-sheet);
+  }
+
+  .bui-radio-card input[type="radio"]:checked {
+    border-color: var(--color-accent-500);
+    background: var(--color-accent-500);
+  }
+
+  .bui-radio-card input[type="radio"]:checked::after {
+    transform: scale(1);
+  }
+
+  /* ========================================================================
+   * 4. Segmented Control (BoardUI node 3731:3096)
+   *    track: p=4, gap=2, r=10 | item: px=10 py=4, r=6 | sliding thumb
+   * ======================================================================== */
+  .bui-segmented {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: var(--radius-2lg);
+    background: var(--segment-track-bg);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .bui-segmented-thumb {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: var(--radius-sm);
+    background: var(--segment-thumb-bg);
+    box-shadow: var(--shadow-2xs), 0 0 0 1px var(--border-default);
+    transition:
+      transform var(--duration-base) ease,
+      width var(--duration-base) ease,
+      height var(--duration-base) ease;
+  }
+
+  .bui-segmented-item {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans);
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    font-weight: var(--weight-regular);
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    transition: color var(--duration-base) ease;
+  }
+
+  .bui-segmented-item:hover:not(:disabled) {
+    color: var(--text-primary);
+  }
+
+  .bui-segmented-item[aria-pressed="true"],
+  .bui-segmented-item[aria-checked="true"] {
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+  }
+
+  /* Fallback highlight if JS hasn't mounted the thumb yet */
+  .bui-segmented:not([data-thumb-ready]) .bui-segmented-item:is([aria-pressed="true"], [aria-checked="true"]) {
+    background: var(--segment-thumb-bg);
+    box-shadow: var(--shadow-2xs);
+  }
+
+  /* ========================================================================
+   * 5. Menus & Popovers (BoardUI menu-styles.ts)
+   *    standard: r=16, p=10 | compact: r=14, p=4 | item: r=10, px=8 py=6
+   * ======================================================================== */
+  .bui-menu-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .bui-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    inset-inline-start: 0;
+    z-index: var(--z-popover);
+    min-width: 200px;
+    max-width: calc(100vw - 32px);
+    padding: 4px;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-dropdown), var(--shadow-md);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    opacity: 0;
+    transform: scale(0.95);
+    filter: blur(2px);
+    transform-origin: top left;
+    pointer-events: none;
+    transition:
+      opacity var(--duration-fast) ease-out,
+      transform var(--duration-fast) ease-out,
+      filter var(--duration-fast) ease-out;
+  }
+
+  .bui-menu[data-align="end"] {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    transform-origin: top right;
+  }
+
+  .bui-menu.is-open {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+    pointer-events: auto;
+  }
+
+  .bui-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+    padding: 6px 8px;
+    border-radius: var(--radius-2lg);
+    font-family: var(--font-sans);
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    font-weight: var(--weight-medium);
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text-primary);
+    text-align: start;
+    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+  }
+
+  .bui-menu-item:hover:not(:disabled),
+  .bui-menu-item:focus-visible {
+    background: var(--menu-hover-bg);
+    outline: none;
+  }
+
+  .bui-menu-item .bui-icon {
+    width: 16px;
+    height: 16px;
+    color: var(--icon-secondary);
+  }
+
+  .bui-menu-item.is-danger {
+    color: var(--status-danger-fg);
+  }
+  .bui-menu-item.is-danger .bui-icon {
+    color: var(--status-danger-fg);
+  }
+  .bui-menu-item.is-danger:hover:not(:disabled) {
+    background: var(--status-danger-bg);
+  }
+
+  .bui-menu-divider {
+    height: 1px;
+    margin: 2px -4px;
+    background: var(--border-subtle);
+  }
+
+  /* ========================================================================
+   * 6. Modal Dialogs & AlertDialogs (BoardUI modal.tsx)
+   *    r=24px (3xl), py=16, px=16, gap=8, 300ms sheet blur+scale animation
+   * ======================================================================== */
+  .bui-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: grid;
+    place-items: center;
+    padding: var(--space-4);
+    background: var(--scrim-modal);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-overlay) ease-out;
+  }
+
+  .bui-modal-overlay.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .bui-modal {
+    width: min(480px, 100%);
+    max-height: calc(100dvh - 32px);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    overflow: clip;
+    padding-block: var(--space-4);
+    border-radius: var(--radius-3xl);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-xl);
+    opacity: 0;
+    transform: scale(0.92);
+    filter: blur(4px);
+    transition:
+      opacity var(--duration-overlay) var(--ease-sheet),
+      transform var(--duration-overlay) var(--ease-sheet),
+      filter var(--duration-overlay) var(--ease-sheet);
+  }
+
+  .bui-modal-overlay.is-open .bui-modal {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+
+  .bui-modal-sm { width: min(400px, 100%); }
+  .bui-modal-md { width: min(480px, 100%); }
+  .bui-modal-lg { width: min(640px, 100%); }
+  .bui-modal-xl { width: min(960px, 100%); }
+
+  .bui-modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-inline: var(--space-4);
+  }
+
+  .bui-modal-heading-group {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .bui-modal-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: var(--radius-2lg);
+    background: var(--bg-surface);
+    color: var(--icon-secondary);
+  }
+
+  .bui-modal-icon-danger {
+    background: var(--status-danger-bg);
+    color: var(--status-danger-fg);
+  }
+
+  .bui-modal-title {
+    font-size: var(--text-headline);
+    line-height: var(--leading-headline);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .bui-modal-desc {
+    margin-top: 2px;
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    color: var(--text-secondary);
+  }
+
+  .bui-modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-2) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .bui-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4) 0;
+  }
+
+  /* ========================================================================
+   * 7. Drawer (BoardUI drawer.tsx)
+   * ======================================================================== */
+  .bui-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: flex;
+    padding: var(--space-2);
+    background: var(--scrim-drawer);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-overlay) ease-out;
+  }
+
+  .bui-drawer-overlay.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .bui-drawer-overlay[data-placement="end"] {
+    justify-content: flex-end;
+  }
+
+  .bui-drawer {
+    width: min(320px, calc(100vw - 24px));
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-xl);
+    overflow: hidden;
+    transform: translateX(calc(-100% - 24px));
+    filter: blur(4px);
+    transition:
+      transform var(--duration-overlay) var(--ease-sheet),
+      filter var(--duration-overlay) var(--ease-sheet),
+      opacity var(--duration-overlay) ease;
+  }
+
+  .bui-drawer-overlay[data-placement="end"] .bui-drawer {
+    transform: translateX(calc(100% + 24px));
+  }
+
+  .bui-drawer-overlay.is-open .bui-drawer {
+    transform: translateX(0);
+    filter: blur(0);
+  }
+
+  /* ========================================================================
+   * 8. Tooltips (BoardUI tooltip.tsx)
+   *    sm: px=10 py=6 r=8 12px | md: px=12 py=8 r=10 14px + caret
+   * ======================================================================== */
+  .bui-tooltip {
+    position: fixed;
+    z-index: var(--z-tooltip);
+    max-width: 240px;
+    padding: 6px 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-caption-1);
+    box-shadow: var(--shadow-dropdown);
+    pointer-events: none;
+    user-select: none;
+    opacity: 0;
+    transform: scale(0.9);
+    filter: blur(4px);
+    transition:
+      opacity var(--duration-base) ease-out,
+      transform var(--duration-base) ease-out,
+      filter var(--duration-base) ease-out;
+  }
+
+  .bui-tooltip.is-visible {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+
+  .bui-tooltip-caret {
+    position: absolute;
+    display: block;
+    fill: var(--bg-elevated);
+    stroke: var(--border-default);
+    stroke-width: 1;
+    filter: drop-shadow(0 1px 1px var(--tooltip-caret-shadow));
+  }
+
+  /* ========================================================================
+   * 9. Notifications / Toasts (BoardUI notification card r=10)
+   * ======================================================================== */
+  .bui-toast-region {
+    position: fixed;
+    right: var(--space-4);
+    bottom: var(--space-4);
+    z-index: var(--z-toast);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: min(360px, calc(100vw - 32px));
+    pointer-events: none;
+  }
+
+  .bui-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2-5);
+    padding: 10px 12px;
+    border-radius: var(--radius-2lg);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    transition:
+      opacity var(--duration-base) ease-out,
+      transform var(--duration-base) var(--ease-sheet);
+  }
+
+  .bui-toast.is-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  .bui-toast-icon {
+    margin-top: 1px;
+    flex: none;
+    color: var(--icon-secondary);
+  }
+  .bui-toast[data-variant="success"] .bui-toast-icon { color: var(--status-success-fg); }
+  .bui-toast[data-variant="warning"] .bui-toast-icon { color: var(--status-warning-fg); }
+  .bui-toast[data-variant="danger"] .bui-toast-icon { color: var(--status-danger-fg); }
+  .bui-toast[data-variant="info"] .bui-toast-icon { color: var(--status-info-fg); }
+
+  .bui-toast-body {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .bui-toast-title {
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bui-toast-desc {
+    font-size: var(--text-caption-1);
+    line-height: var(--leading-caption-1);
+    color: var(--text-secondary);
+  }
+
+  /* ========================================================================
+   * 10. Progress Bars, Spinners, Skeletons, Badges, Banners & Empty States
+   * ======================================================================== */
+  .bui-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .bui-progress-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .bui-progress-track {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-full);
+    background: var(--border-default);
+    color: var(--progress-fill);
+  }
+
+  .bui-progress-track-sm { height: 4px; }
+  .bui-progress-track-lg { height: 8px; }
+
+  .bui-progress-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-full);
+    background: currentColor;
+    transform-origin: left center;
+    transition: transform 500ms var(--ease-sheet);
+  }
+
+  .bui-progress-sweep {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 42%;
+    border-radius: var(--radius-full);
+    background: linear-gradient(90deg, transparent 0%, currentColor 70%, currentColor 100%);
+    animation: bui-progress-sweep 1.8s var(--ease-sheet) infinite;
+  }
+
+  @keyframes bui-progress-sweep {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(260%); }
+  }
+
+  /* Spinner (BoardUI orbiting light ring) */
+  .bui-spinner {
+    position: relative;
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    color: var(--color-accent-500);
+  }
+  .bui-spinner-xs { width: 12px; height: 12px; }
+  .bui-spinner-sm { width: 16px; height: 16px; }
+  .bui-spinner-lg { width: 24px; height: 24px; }
+  .bui-spinner-xl { width: 32px; height: 32px; }
+
+  .bui-spinner::before,
+  .bui-spinner::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-full);
+    border: 2px solid transparent;
+  }
+  .bui-spinner-xs::before, .bui-spinner-xs::after { border-width: 1.5px; }
+  .bui-spinner-lg::before, .bui-spinner-lg::after { border-width: 2.5px; }
+  .bui-spinner-xl::before, .bui-spinner-xl::after { border-width: 3px; }
+
+  .bui-spinner::before {
+    border-color: currentColor;
+    opacity: 0.16;
+  }
+  .bui-spinner::after {
+    border-top-color: currentColor;
+    border-right-color: currentColor;
+    animation: bui-spin 850ms linear infinite;
+  }
+
+  @keyframes bui-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Skeleton (BoardUI sheen sweep) */
+  .bui-skeleton {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: var(--skeleton-base);
+    border-radius: var(--radius-xl);
+  }
+
+  .bui-skeleton-text { height: 14px; border-radius: var(--radius-sm); }
+  .bui-skeleton-media { aspect-ratio: 1.82; border-radius: var(--radius-media); }
+  .bui-skeleton-circle { border-radius: var(--radius-full); }
+
+  .bui-skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, var(--skeleton-sheen) 50%, transparent 100%);
+    transform: translateX(-100%);
+    animation: bui-skeleton-sheen 1.6s ease-in-out infinite;
+  }
+
+  @keyframes bui-skeleton-sheen {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+
+  @keyframes bui-skeleton-pulse {
+    50% { opacity: 0.55; }
+  }
+
+  /* Badges */
+  .bui-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: var(--text-caption-1);
+    line-height: 1;
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+
+  .bui-badge .bui-icon {
+    width: 12px;
+    height: 12px;
+  }
+
+  .bui-badge-accent {
+    background: var(--status-info-bg);
+    color: var(--status-info-fg);
+    border-color: var(--status-info-border);
+  }
+  .bui-badge-success {
+    background: var(--status-success-bg);
+    color: var(--status-success-fg);
+    border-color: var(--status-success-border);
+  }
+  .bui-badge-warning {
+    background: var(--status-warning-bg);
+    color: var(--status-warning-fg);
+    border-color: var(--status-warning-border);
+  }
+  .bui-badge-danger {
+    background: var(--status-danger-bg);
+    color: var(--status-danger-fg);
+    border-color: var(--status-danger-border);
+  }
+
+  /* Alert Banner */
+  .bui-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2-5);
+    padding: 10px 14px;
+    border-radius: var(--radius-2lg);
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+  }
+  .bui-banner .bui-icon { margin-top: 1px; color: var(--icon-secondary); }
+  .bui-banner-warning {
+    background: var(--status-warning-bg);
+    border-color: var(--status-warning-border);
+    color: var(--text-primary);
+  }
+  .bui-banner-warning .bui-icon { color: var(--status-warning-fg); }
+  .bui-banner-danger {
+    background: var(--status-danger-bg);
+    border-color: var(--status-danger-border);
+  }
+  .bui-banner-danger .bui-icon { color: var(--status-danger-fg); }
+  .bui-banner-info {
+    background: var(--status-info-bg);
+    border-color: var(--status-info-border);
+  }
+  .bui-banner-info .bui-icon { color: var(--status-info-fg); }
+
+  /* Empty / Error State */
+  .bui-empty-state {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 8px;
+    min-height: min(320px, 44dvh);
+    padding: var(--space-6);
+    text-align: center;
+  }
+
+  .bui-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 4px;
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    color: var(--icon-secondary);
+  }
+
+  .bui-empty-title {
+    font-size: var(--text-headline);
+    line-height: var(--leading-headline);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .bui-empty-desc {
+    max-width: 380px;
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    color: var(--text-secondary);
+  }
+
+  .bui-empty-actions {
+    margin-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+  }
+}
+
+/* ==========================================================================
+ * Reduced motion compliance
+ * ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .bui-btn,
+  .bui-btn::before,
+  .bui-input-shell,
+  .bui-switch,
+  .bui-switch-thumb,
+  .bui-segmented-thumb,
+  .bui-segmented-item,
+  .bui-menu,
+  .bui-modal-overlay,
+  .bui-modal,
+  .bui-drawer-overlay,
+  .bui-drawer,
+  .bui-tooltip,
+  .bui-toast,
+  .bui-progress-fill {
+    transition-duration: 0.01ms !important;
+  }
+
+  .bui-modal,
+  .bui-drawer,
+  .bui-menu,
+  .bui-tooltip {
+    filter: none !important;
+    transform: none !important;
+  }
+
+  .bui-spinner::after {
+    animation-duration: 2400ms;
+  }
+
+  .bui-progress-sweep {
+    animation-duration: 4s;
+  }
+
+  .bui-skeleton::after {
+    display: none;
+  }
+
+  .bui-skeleton {
+    animation: bui-skeleton-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+@media (max-width: 639px) {
+  .bui-toast-region {
+    left: var(--space-4);
+    right: var(--space-4);
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    width: auto;
+  }
+}
