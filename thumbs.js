@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { BackgroundJobs } = require('./lib/background-jobs');
 const { MediaCache } = require('./lib/media-cache');
+const { validateArtifact } = require('./lib/cache-files');
 const {
   THUMB_WIDTHS,
   DEFAULT_THUMB_WIDTH,
@@ -227,7 +228,7 @@ async function probeEncoders(options = {}) {
     .then((result) => {
       if (generation === encoderProbeGeneration) {
         encoderProbe = result;
-        encoderProbeAt = now;
+        encoderProbeAt = Number.isFinite(options.now) ? options.now : Date.now();
       }
       return result;
     })
@@ -239,11 +240,12 @@ async function probeEncoders(options = {}) {
 }
 
 function setRenderMode(mode, device) {
-  renderMode = (mode === 'hardware' || mode === 'gpu') ? 'hardware' : 'software';
-  if (device !== undefined) {
-    const trimmed = typeof device === 'string' ? device.trim() : '';
-    hardwareDevice = trimmed || AUTO_HARDWARE_DEVICE;
-  }
+  const nextMode = (mode === 'hardware' || mode === 'gpu') ? 'hardware' : 'software';
+  const trimmed = typeof device === 'string' ? device.trim() : '';
+  const nextDevice = device === undefined ? hardwareDevice : (trimmed || AUTO_HARDWARE_DEVICE);
+  if (nextMode === renderMode && nextDevice === hardwareDevice) return;
+  renderMode = nextMode;
+  hardwareDevice = nextDevice;
   invalidateEncoderProbe();
   hardwareFallbackWarned = false;
   hardwareDeviceFallbackWarned = false;
@@ -388,32 +390,41 @@ const SOFTWARE_PREVIEW_CHOICE = {
 async function makeVideoPreview(src, dest, options = {}) {
   await fs.promises.mkdir(path.dirname(dest), { recursive: true });
   const seekSeconds = Number.isFinite(options.seekSeconds) ? Math.max(0, options.seekSeconds) : 0;
-  const chosen = await pickVideoEncodeArgs();
-  try {
-    await runFfmpeg(buildPreviewArgs(src, dest, chosen, seekSeconds), 60000);
-    if (await hasRenderedOutput(dest)) return chosen;
+  const chosen = await (options.pickVideoEncodeArgs || pickVideoEncodeArgs)();
+  const run = options.runFfmpeg || runFfmpeg;
+  const discardAttempt = () => fs.promises.unlink(dest).catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+  });
+  const render = async (choice) => {
+    let retriedAtZero = false;
+    try {
+      await run(buildPreviewArgs(src, dest, choice, seekSeconds), 60000);
+    } catch (err) {
+      if (choice.hardware || seekSeconds === 0) throw err;
+      await discardAttempt();
+      await run(buildPreviewArgs(src, dest, choice, 0), 60000);
+      retriedAtZero = true;
+    }
     // Short clip seek edge fallback to t=0
-    if (seekSeconds > 0) {
-      await fs.promises.unlink(dest).catch(() => {});
-      await runFfmpeg(buildPreviewArgs(src, dest, chosen, 0), 60000);
-      return chosen;
+    if (!(await hasRenderedOutput(dest)) && seekSeconds > 0 && !retriedAtZero) {
+      await discardAttempt();
+      await run(buildPreviewArgs(src, dest, choice, 0), 60000);
     }
-    throw new Error('Empty preview output');
+    if (!(await hasRenderedOutput(dest))) throw new Error('Empty preview output');
+    // Validate hardware output inside the fallback boundary so a nonconforming
+    // hardware encode falls back to software rather than entering backoff.
+    if (choice.hardware) await validateArtifact('preview', dest, { skipChecksum: true });
+    return choice;
+  };
+  try {
+    return await render(chosen);
   } catch (err) {
-    if (!chosen.hardware) {
-      if (seekSeconds > 0) {
-        await fs.promises.unlink(dest).catch(() => {});
-        await runFfmpeg(buildPreviewArgs(src, dest, chosen, 0), 60000);
-        return chosen;
-      }
-      throw err;
-    }
-    // Transient hardware-encoder failure (e.g. NVENC session-limit while a game
-    // is recording). Retry once in software so we don't lock this file out of
-    // preview generation via the render-failure backoff.
+    if (!chosen.hardware) throw err;
+    // Transient or nonconforming hardware-encoder failure. Retry once in
+    // software so we don't lock this file out via render-failure backoff.
     term.logWarn('render', `${chosen.encoder} failed (${err.message}) - retrying in software`);
-    await runFfmpeg(buildPreviewArgs(src, dest, SOFTWARE_PREVIEW_CHOICE, seekSeconds), 60000);
-    return SOFTWARE_PREVIEW_CHOICE;
+    await discardAttempt();
+    return await render(SOFTWARE_PREVIEW_CHOICE);
   }
 }
 
@@ -655,5 +666,6 @@ module.exports = {
     invalidateEncoderProbe,
     makeImageThumb,
     makeVideoThumb,
+    makeVideoPreview,
   },
 };

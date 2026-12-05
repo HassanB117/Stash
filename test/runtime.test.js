@@ -208,3 +208,52 @@ test('doctor fails clearly when media tools are missing', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('unchanged normalized render settings retain cached and in-flight hardware probes', async t => {
+  thumbs.setRenderMode('hardware', 'auto');
+  thumbs._test.invalidateEncoderProbe();
+  t.after(() => { thumbs.setRenderMode('software', 'auto'); thumbs._test.invalidateEncoderProbe(); });
+  const gate = Promise.withResolvers();
+  const result = { available: [], best: null };
+  let calls = 0;
+  const runProbe = async () => { calls++; await gate.promise; return result; };
+  const first = thumbs.getRenderCapabilities({ runProbe });
+  thumbs.setRenderMode('gpu', ' auto ');
+  const second = thumbs.getRenderCapabilities({ runProbe });
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [result, result]);
+  thumbs.setRenderMode('hardware');
+  assert.equal(await thumbs.getRenderCapabilities({ runProbe }), result);
+  assert.equal(calls, 1);
+  thumbs.setRenderMode('hardware', '/dev/dri/renderD129');
+  await thumbs.getRenderCapabilities({ runProbe });
+  assert.equal(calls, 2, 'changing the selected device refreshes qualification');
+  await thumbs.getRenderCapabilities({ runProbe, force: true });
+  assert.equal(calls, 3, 'explicit refresh remains available');
+});
+
+test('probe TTL starts on completion and an invalidated result cannot overwrite a fresh probe', async t => {
+  thumbs._test.invalidateEncoderProbe();
+  t.after(() => thumbs._test.invalidateEncoderProbe());
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  let calls = 0;
+  const result = { available: [], best: null };
+  const runProbe = async () => { calls++; now += 310000; return result; };
+  await thumbs.getRenderCapabilities({ runProbe });
+  await thumbs.getRenderCapabilities({ runProbe });
+  assert.equal(calls, 1, 'a slow probe is fresh when it completes');
+  now += 300001;
+  await thumbs.getRenderCapabilities({ runProbe });
+  assert.equal(calls, 2);
+
+  const gate = Promise.withResolvers();
+  const old = thumbs.getRenderCapabilities({ force: true, runProbe: () => gate.promise });
+  await new Promise(setImmediate);
+  thumbs._test.invalidateEncoderProbe();
+  const fresh = { available: [], best: null, fresh: true };
+  await thumbs.getRenderCapabilities({ runProbe: async () => fresh });
+  gate.resolve(result);
+  await old;
+  assert.equal(await thumbs.getRenderCapabilities({ runProbe: () => assert.fail('must use fresh cache') }), fresh);
+});

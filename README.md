@@ -32,7 +32,7 @@ docker compose pull
 docker compose up -d
 ~~~
 
-`latest` follows the latest stable GitHub release once its image has passed CI and published. Set `STASH_TAG=2.1.0` in `.env` to stay on a specific version. To upgrade a pinned install, change the tag to a published version and run both commands again. Back up the state volume before upgrading.
+`latest` follows the latest stable GitHub release once its image has passed CI and published. Set `STASH_TAG=2.1.1` in `.env` to stay on a specific version. To upgrade a pinned install, change the tag to a published version and run both commands again. Back up the state volume before upgrading.
 
 ## Capture library
 
@@ -55,7 +55,7 @@ The gallery opens while background workers build responsive `320 px` and `640 px
 | --- | --- | --- |
 | `CAPTURES_PATH` | `./captures` | Host folder mounted at `/captures` by Compose |
 | `STASH_PORT` | `7117` | Host port published by Compose |
-| `STASH_TAG` | `latest` | Published image tag. Use a version such as `2.1.0` to pin an install. |
+| `STASH_TAG` | `latest` | Published image tag. Use a version such as `2.1.1` to pin an install. |
 | `PUID`, `PGID` | `1000`, `1000` | Container runtime user and group. Set them to IDs with access to your captures. |
 | `SESSION_COOKIE_SECURE` | `auto` in Compose | Secure cookie behavior. Keep enabled for HTTPS deployments. |
 | `TRUST_PROXY` | `false` | Configure only for a trusted reverse proxy. |
@@ -113,4 +113,4 @@ docker compose config --quiet
 STASH_BASE_URL=http://127.0.0.1:7118 npm run test:visual
 ~~~
 
-[2.1.0 Changelog](docs/2.1.0%20CHANGELOG.md) · [2.0.0 Changelog](docs/2.0.0%20CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [2.1.0 Roadmap](docs/2.1.0%20ROADMAP.md) · [Contributor instructions](AGENTS.md)
+[2.1.1 Changelog](docs/2.1.1%20CHANGELOG.md) · [2.1.0 Changelog](docs/2.1.0%20CHANGELOG.md) · [2.0.0 Changelog](docs/2.0.0%20CHANGELOG.md) · [Architecture](docs/ARCHITECTURE.md) · [2.1.0 Roadmap](docs/2.1.0%20ROADMAP.md) · [Contributor instructions](AGENTS.md)
