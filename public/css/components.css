@@ -393,27 +393,49 @@
     height: 20px;
     min-height: 0;
     padding: 0;
+    flex: none;
     border-radius: var(--radius-xs);
     text-transform: none;
     letter-spacing: normal;
     color: var(--text-secondary);
-    transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+    opacity: 1;
+    transform: scale(1);
+    transition:
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease,
+      opacity var(--duration-fast) ease,
+      transform 180ms var(--ease-spring),
+      width var(--duration-fast) var(--ease-sheet);
   }
   .bui-input-clear:hover {
     background: var(--bg-hover);
     color: var(--text-primary);
   }
   .bui-input-shell:has(.bui-input:placeholder-shown) .bui-input-clear {
-    display: none;
+    opacity: 0;
+    transform: scale(0.65);
+    width: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
   .bui-input-shell:has(.bui-input:not(:placeholder-shown)) .bui-kbd {
     display: none;
   }
 
-  /* Styled native Select inside BoardUI shell */
+  /* Styled Select / BoardUI Dropdown inside input shell */
   .bui-select-shell {
     position: relative;
     padding-inline-end: 28px;
+    cursor: pointer;
+  }
+
+  .bui-select-shell.is-open {
+    border-color: var(--input-border-focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 16%, transparent);
+  }
+
+  .bui-select-shell.is-disabled {
+    cursor: not-allowed;
   }
 
   .bui-select {
@@ -437,6 +459,71 @@
     line-height: 34px;
     letter-spacing: normal;
     cursor: pointer;
+  }
+
+  .bui-select.bui-select-native {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .bui-dropdown-trigger {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    border: 0;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.25;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .bui-input-shell-sm .bui-dropdown-trigger {
+    font-size: var(--text-body-2);
+  }
+
+  .bui-dropdown-trigger:focus,
+  .bui-dropdown-trigger:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  .bui-dropdown-trigger:disabled {
+    color: var(--input-disabled-fg);
+    cursor: not-allowed;
+  }
+
+  .bui-dropdown-value {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bui-dropdown-badge {
+    flex: none;
+    font-size: var(--text-caption-2);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+  }
+
+  .bui-dropdown-badge[hidden] {
+    display: none;
   }
 
   .bui-select:focus,
@@ -474,6 +561,176 @@
     inset-inline-end: 8px;
     pointer-events: none;
     color: var(--icon-secondary);
+    transition:
+      transform var(--duration-base) var(--ease-sheet),
+      color var(--duration-fast) ease;
+  }
+
+  .bui-select-shell.is-open .bui-select-chevron {
+    transform: rotate(180deg);
+    color: var(--accent-text);
+  }
+
+  /* BoardUI Floating Dropdown Listbox */
+  .bui-dropdown-popover {
+    position: fixed;
+    z-index: var(--z-popover);
+    padding: 4px;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-dropdown), var(--shadow-md);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+    filter: blur(2px);
+    transform-origin: top left;
+    pointer-events: none;
+    transition:
+      opacity var(--duration-fast) ease-out,
+      transform var(--duration-base) var(--ease-sheet),
+      filter var(--duration-fast) ease-out;
+  }
+
+  .dark .bui-dropdown-popover {
+    border-color: var(--border-strong);
+  }
+
+  .bui-dropdown-popover[data-align="end"] {
+    transform-origin: top right;
+  }
+
+  .bui-dropdown-popover[data-placement="top"] {
+    transform: translateY(4px) scale(0.96);
+    transform-origin: bottom left;
+  }
+
+  .bui-dropdown-popover[data-placement="top"][data-align="end"] {
+    transform-origin: bottom right;
+  }
+
+  .bui-dropdown-popover.is-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+    pointer-events: auto;
+  }
+
+  .bui-dropdown-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .bui-dropdown-group + .bui-dropdown-group {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .bui-dropdown-group-label {
+    padding: 4px 8px 2px;
+    font-size: var(--text-caption-2);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+
+  .bui-dropdown-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 30px;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: var(--radius-2lg);
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body-2);
+    line-height: var(--leading-body-2);
+    font-weight: var(--weight-medium);
+    text-align: start;
+    cursor: pointer;
+    transition:
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease;
+  }
+
+  .bui-dropdown-option:hover:not(:disabled),
+  .bui-dropdown-option.is-active:not(:disabled) {
+    background: var(--menu-hover-bg);
+    outline: none;
+  }
+
+  .bui-dropdown-option[aria-selected="true"] {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bui-dropdown-option[aria-selected="true"].is-active,
+  .bui-dropdown-option[aria-selected="true"]:hover {
+    background: var(--accent-fill);
+    color: var(--accent-text);
+  }
+
+  .bui-dropdown-option:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .bui-dropdown-option-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bui-dropdown-option-badge {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: var(--radius-full);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: var(--text-caption-2);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bui-dropdown-option[aria-selected="true"] .bui-dropdown-option-badge {
+    background: color-mix(in srgb, var(--accent-fill) 70%, transparent);
+    color: var(--accent-text);
+  }
+
+  .bui-dropdown-option-check {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    color: var(--accent-indicator);
+    opacity: 0;
+    transform: scale(0.7);
+    transition:
+      opacity var(--duration-fast) ease,
+      transform var(--duration-fast) var(--ease-sheet);
+  }
+
+  .bui-dropdown-option[aria-selected="true"] .bui-dropdown-option-check {
+    opacity: 1;
+    transform: scale(1);
   }
 
   /* Kbd shortcut chip (BoardUI node 3731:2955) */
@@ -535,11 +792,21 @@
     background: var(--switch-thumb-bg);
     box-shadow: var(--shadow-xs);
     transform: translateX(0);
-    transition: transform var(--duration-base) var(--ease-sheet);
+    transition:
+      transform 280ms var(--ease-spring),
+      width 150ms var(--ease-sheet);
+  }
+
+  .bui-switch:active:not(:disabled) .bui-switch-thumb {
+    width: 22px;
   }
 
   .bui-switch[aria-checked="true"] .bui-switch-thumb {
     transform: translateX(16px);
+  }
+
+  .bui-switch[aria-checked="true"]:active:not(:disabled) .bui-switch-thumb {
+    transform: translateX(12px);
   }
 
   /* Switch Card (bordered settings row) */
@@ -596,7 +863,14 @@
     background: var(--bg-elevated);
     cursor: pointer;
     box-shadow: var(--shadow-card);
-    transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+    transition:
+      border-color var(--duration-fast) ease,
+      background-color var(--duration-fast) ease,
+      transform 180ms var(--ease-press-release);
+  }
+
+  .bui-radio-card:active:not(:has(input:disabled)) {
+    transform: scale(0.992);
   }
 
   .bui-radio-card:hover:not(:has(input:disabled)) {
@@ -615,37 +889,56 @@
   }
 
   .bui-radio-card input[type="radio"] {
+    position: relative;
     appearance: none;
     -webkit-appearance: none;
-    margin-top: 2px;
+    margin: 2px 0 0;
+    padding: 0;
     width: 16px;
     height: 16px;
     flex: none;
     border-radius: var(--radius-full);
-    border: 1.5px solid var(--border-strong);
+    border: 1px solid var(--border-strong);
     background: var(--bg-elevated);
-    display: grid;
-    place-items: center;
-    transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+    box-shadow: var(--shadow-2xs);
+    cursor: inherit;
+    transition:
+      border-color var(--duration-fast) ease,
+      background-color var(--duration-fast) ease,
+      box-shadow var(--duration-fast) ease;
+  }
+
+  .bui-radio-card:hover:not(:has(input:disabled)) input[type="radio"]:not(:checked) {
+    border-color: var(--text-tertiary);
   }
 
   .bui-radio-card input[type="radio"]::after {
     content: '';
-    width: 7px;
-    height: 7px;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 6px;
+    height: 6px;
     border-radius: var(--radius-full);
     background: var(--text-on-accent);
-    transform: scale(0);
-    transition: transform var(--duration-fast) var(--ease-sheet);
+    box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.18);
+    transform: translate(-50%, -50%) scale(0);
+    transition: transform 240ms var(--ease-spring);
   }
 
   .bui-radio-card input[type="radio"]:checked {
-    border-color: var(--color-accent-500);
-    background: var(--color-accent-500);
+    border-color: transparent;
+    background: var(--gradient-button-primary);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), var(--shadow-2xs);
   }
 
   .bui-radio-card input[type="radio"]:checked::after {
-    transform: scale(1);
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .bui-radio-card input[type="radio"]:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   /* ========================================================================
@@ -1038,6 +1331,8 @@
   }
 
   .bui-toast {
+    position: relative;
+    overflow: hidden;
     pointer-events: auto;
     display: flex;
     align-items: flex-start;
@@ -1049,15 +1344,42 @@
     color: var(--text-primary);
     box-shadow: var(--shadow-lg);
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateY(10px) scale(0.96);
+    filter: blur(2px);
     transition:
       opacity var(--duration-base) ease-out,
-      transform var(--duration-base) var(--ease-sheet);
+      transform 240ms var(--ease-spring),
+      filter var(--duration-base) ease-out;
   }
 
   .bui-toast.is-open {
     opacity: 1;
     transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+
+  .bui-toast-progress {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--accent-indicator);
+    opacity: 0.55;
+    transform-origin: left center;
+    animation: bui-toast-countdown var(--toast-duration, 4200ms) linear forwards;
+  }
+
+  .bui-toast[data-variant="success"] .bui-toast-progress { background: var(--status-success-fg); }
+  .bui-toast[data-variant="warning"] .bui-toast-progress { background: var(--status-warning-fg); }
+  .bui-toast[data-variant="danger"] .bui-toast-progress { background: var(--status-danger-fg); }
+
+  .bui-toast.is-paused .bui-toast-progress {
+    animation-play-state: paused;
+  }
+
+  @keyframes bui-toast-countdown {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
   }
 
   .bui-toast-icon {
@@ -1176,6 +1498,7 @@
   .bui-spinner::after {
     border-top-color: currentColor;
     border-right-color: currentColor;
+    filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 45%, transparent));
     animation: bui-spin 850ms linear infinite;
   }
 
@@ -1229,6 +1552,75 @@
     line-height: 1;
     font-weight: var(--weight-medium);
     white-space: nowrap;
+  }
+
+  .bui-badge-live::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: var(--radius-full);
+    background: currentColor;
+    box-shadow: 0 0 0 0 currentColor;
+    animation: bui-pulse-ring 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+  }
+
+  @keyframes bui-pulse-ring {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); }
+    70% { box-shadow: 0 0 0 6px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+
+  @keyframes bui-chip-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .bui-inline-status.is-entering {
+    animation: bui-chip-enter 220ms var(--ease-spring);
+  }
+
+  /* Sliding navigation pill (BoardUI active indicator) */
+  .bui-nav-pill {
+    position: absolute;
+    inset: 0 auto auto 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-selected);
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition:
+      transform 240ms var(--ease-sheet),
+      width 240ms var(--ease-sheet),
+      height 240ms var(--ease-sheet),
+      opacity var(--duration-fast) ease;
+  }
+
+  .bui-nav-pill.is-ready {
+    opacity: 1;
+  }
+
+  .bui-btn.is-copied svg {
+    animation: bui-copy-morph 240ms var(--ease-spring);
+  }
+
+  @keyframes bui-copy-morph {
+    0% {
+      opacity: 0;
+      transform: scale(0.6) rotate(-12deg);
+      filter: blur(2px);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) rotate(0deg);
+      filter: blur(0);
+    }
   }
 
   .bui-badge .bui-icon {
@@ -1346,6 +1738,14 @@
   .bui-segmented-thumb,
   .bui-segmented-item,
   .bui-menu,
+  .bui-dropdown-popover,
+  .bui-dropdown-option,
+  .bui-dropdown-option-check,
+  .bui-select-chevron,
+  .bui-input-clear,
+  .bui-radio-card,
+  .bui-radio-card input[type="radio"]::after,
+  .bui-nav-pill,
   .bui-modal-overlay,
   .bui-modal,
   .bui-drawer-overlay,
@@ -1359,9 +1759,22 @@
   .bui-modal,
   .bui-drawer,
   .bui-menu,
+  .bui-dropdown-popover,
+  .bui-toast,
   .bui-tooltip {
     filter: none !important;
     transform: none !important;
+  }
+
+  .bui-badge-live::before,
+  .bui-inline-status.is-entering,
+  .bui-btn.is-copied svg,
+  .bui-toast-progress {
+    animation: none !important;
+  }
+
+  .bui-spinner::after {
+    filter: none !important;
   }
 
   .bui-spinner::after {

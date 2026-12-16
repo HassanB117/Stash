@@ -5,12 +5,12 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stash</title>
-<link rel="stylesheet" href="/css/tokens.css?v=2.1">
-<link rel="stylesheet" href="/css/base.css?v=2.1">
-<link rel="stylesheet" href="/css/components.css?v=2.1">
-<link rel="stylesheet" href="/css/shell.css?v=2.1">
-<link rel="stylesheet" href="/css/views.css?v=2.1">
-<script data-library src="/library-shell.js?v=2.1"></script>
+<link rel="stylesheet" href="/css/tokens.css?v=2.1.2">
+<link rel="stylesheet" href="/css/base.css?v=2.1.2">
+<link rel="stylesheet" href="/css/components.css?v=2.1.2">
+<link rel="stylesheet" href="/css/shell.css?v=2.1.2">
+<link rel="stylesheet" href="/css/views.css?v=2.1.2">
+<script data-library src="/library-shell.js?v=2.1.2"></script>
 </head>
 <body class="library-app">
   <a class="skip-library" href="#workspace">Skip to library</a>
@@ -24,15 +24,19 @@
           </a>
           <button type="button" id="sidebarToggle" class="chrome-control" aria-label="Collapse sidebar" aria-controls="libraryNav" aria-expanded="true" data-tooltip="Collapse sidebar" data-tooltip-placement="bottom"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#PanelLeftClose"></use></svg></button>
         </div>
-        <nav class="sidebar-group" aria-label="Library">
+        <nav class="sidebar-section" aria-label="Library">
           <p class="sidebar-label">Library</p>
-          <a id="tabRecent" class="sidebar-item" href="/recent" aria-current="page" data-nav-label="Recent" aria-label="Recent"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Clock3"></use></svg><span>Recent</span></a>
-          <a id="tabGames" class="sidebar-item" href="/games" data-nav-label="Games" aria-label="Games"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Gamepad2"></use></svg><span>Games</span></a>
-          <a id="tabStarred" class="sidebar-item" href="/starred" data-nav-label="Starred" aria-label="Starred"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg><span>Starred</span></a>
+          <div class="sidebar-group">
+            <a id="tabRecent" class="sidebar-item" href="/recent" aria-current="page" data-nav-label="Recent" aria-label="Recent"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Clock3"></use></svg><span>Recent</span></a>
+            <a id="tabGames" class="sidebar-item" href="/games" data-nav-label="Games" aria-label="Games"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Gamepad2"></use></svg><span>Games</span></a>
+            <a id="tabStarred" class="sidebar-item" href="/starred" data-nav-label="Starred" aria-label="Starred"><svg class="ui-icon" aria-hidden="true"><use href="/assets/library-icons.svg#Star"></use></svg><span>Starred</span></a>
+          </div>
         </nav>
-        <nav class="sidebar-group sidebar-games" id="recentGames" aria-label="Recently captured games" hidden>
-          <p class="sidebar-label">Recently captured</p>
-          <div class="sidebar-group" id="recentGameLinks"></div>
+        <nav class="sidebar-games" id="recentGames" aria-label="Recently captured games" hidden>
+          <div class="sidebar-games-inner">
+            <p class="sidebar-label">Recently captured</p>
+            <div class="sidebar-group" id="recentGameLinks"></div>
+          </div>
         </nav>
       </div>
       <div class="sidebar-bottom sidebar-group">
@@ -57,7 +61,7 @@
       <div class="bar-actions">
         <div class="bui-input-shell bui-input-shell-sm bar-search" id="recentSearchWrap">
           <svg class="bui-icon bui-icon-sm" aria-hidden="true"><use href="/assets/library-icons.svg#Search"></use></svg>
-          <input class="bui-input" type="search" id="recentSearch" placeholder="Search captures" aria-label="Search loaded captures" autocomplete="off">
+          <input class="bui-input" type="search" id="recentSearch" placeholder="Search captures" aria-label="Search captures" autocomplete="off">
           <button type="button" class="bui-input-clear" aria-label="Clear search"><svg class="bui-icon bui-icon-xs" aria-hidden="true"><use href="/assets/library-icons.svg#X"></use></svg></button>
           <kbd class="bui-kbd" aria-hidden="true">Ctrl K</kbd>
         </div>
@@ -96,10 +100,19 @@
       </div>
       <div id="recentScroll" class="media-scroll">
         <div class="timeline-layout">
-          <div id="grid">
-            <div class="timeline-loading" role="status" aria-label="Loading captures">
-              <span class="bui-skeleton skeleton-date"></span>
-              <div class="capture-grid" aria-hidden="true"><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i></div>
+          <div class="timeline-main">
+            <div id="recentJumpBar" class="timeline-jump-bar" role="region" aria-label="Timeline position" hidden>
+              <span id="recentJumpSummary" class="timeline-jump-summary" role="status"></span>
+              <div class="timeline-jump-actions">
+                <button type="button" class="bui-btn bui-btn-secondary bui-btn-sm" id="recentNewerBtn"><span class="bui-btn-label">Load newer</span></button>
+                <button type="button" class="bui-btn bui-btn-ghost bui-btn-sm" id="recentLatestBtn"><span class="bui-btn-label">Back to latest</span></button>
+              </div>
+            </div>
+            <div id="grid">
+              <div class="timeline-loading" role="status" aria-label="Loading captures">
+                <span class="bui-skeleton skeleton-date"></span>
+                <div class="capture-grid" aria-hidden="true"><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i><i class="bui-skeleton"></i></div>
+              </div>
             </div>
           </div>
           <nav id="monthIndex" class="month-index" aria-label="Jump to month"></nav>
@@ -884,11 +897,11 @@
     </div>
   </div>
 
-  <script src="/common.js?v=2.1"></script>
-  <script src="/ui.js?v=2.1"></script>
-  <script src="/router.js?v=2.1"></script>
-  <script src="/tasks.js?v=2.1"></script>
-  <script src="/timeline.js?v=2.1"></script>
-  <script src="/app.js?v=2.1"></script>
+  <script src="/common.js?v=2.1.2"></script>
+  <script src="/ui.js?v=2.1.2"></script>
+  <script src="/router.js?v=2.1.2"></script>
+  <script src="/tasks.js?v=2.1.2"></script>
+  <script src="/timeline.js?v=2.1.2"></script>
+  <script src="/app.js?v=2.1.2"></script>
 </body>
 </html>

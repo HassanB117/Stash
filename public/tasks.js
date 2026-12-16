@@ -60,9 +60,9 @@
     return route.name === 'tasks' || (route.name === 'settings' && (route.category === 'storage' || route.category === 'about' || route.category === 'rendering'));
   }
 
-  function setBadge(el, text, variant) {
+  function setBadge(el, text, variant, { live = false } = {}) {
     if (!el) return;
-    el.className = variant ? `bui-badge bui-badge-${variant}` : 'bui-badge';
+    el.className = (variant ? `bui-badge bui-badge-${variant}` : 'bui-badge') + (live ? ' bui-badge-live' : '');
     if (el.textContent !== text) el.textContent = text;
   }
 
@@ -247,9 +247,9 @@
     // Overall header badge
     const overallBadge = $('tasksOverallBadge');
     if (mediaWorkers.paused) {
-      setBadge(overallBadge, mediaWorkers.active ? 'Draining' : 'Paused', 'warning');
+      setBadge(overallBadge, mediaWorkers.active ? 'Draining' : 'Paused', 'warning', { live: mediaWorkers.active > 0 });
     } else if (scan.active || mediaWorkers.active > 0 || mediaWorkers.pending > 0) {
-      setBadge(overallBadge, 'Working', 'accent');
+      setBadge(overallBadge, 'Working', 'accent', { live: true });
     } else if (scan.status === 'unavailable') {
       setBadge(overallBadge, 'Library unavailable', 'danger');
     } else {
@@ -264,7 +264,7 @@
       unavailable: ['Unavailable', 'danger'],
     };
     const [scanLabel, scanVariant] = scanMap[scan.status] || ['Unknown', ''];
-    setBadge($('scanHealthBadge'), scan.active ? 'Scanning' : scanLabel, scan.active ? 'accent' : scanVariant);
+    setBadge($('scanHealthBadge'), scan.active ? 'Scanning' : scanLabel, scan.active ? 'accent' : scanVariant, { live: Boolean(scan.active) });
     const staleBadge = $('scanStaleBadge');
     if (staleBadge) staleBadge.hidden = !scan.stale;
     const scanLastTime = $('scanLastTime');
@@ -275,9 +275,9 @@
 
     // Media workers card
     const workerState = mediaWorkers.paused
-      ? (mediaWorkers.active ? ['Pausing', 'warning'] : ['Paused', 'warning'])
-      : (mediaWorkers.active ? ['Rendering', 'accent'] : ['Ready', 'success']);
-    setBadge($('workerStateBadge'), workerState[0], workerState[1]);
+      ? (mediaWorkers.active ? ['Pausing', 'warning', true] : ['Paused', 'warning', false])
+      : (mediaWorkers.active ? ['Rendering', 'accent', true] : ['Ready', 'success', false]);
+    setBadge($('workerStateBadge'), workerState[0], workerState[1], { live: workerState[2] });
 
     const workerStatusEl = $('mediaWorkerStatus');
     if (workerStatusEl) {

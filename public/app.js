@@ -14,7 +14,6 @@
   let recentTotal = 0;
   let physicalTotal = 0;
   let libraryHealth = 'healthy';
-  let recentWindow = 0;
   let captureTimezone = '';
   let dateEditor;
   let recentLoading = false;
@@ -329,14 +328,23 @@
     if (route.name === 'game' && !matchedRecentGame && tabGames) {
       tabGames.setAttribute('aria-current', 'page');
     }
+    requestAnimationFrame(() => {
+      document.querySelectorAll('#libraryNav .sidebar-group').forEach(group => {
+        window.StashUI?.syncNavPill?.(group, '[aria-current="page"]', { fullWidth: true });
+      });
+    });
   }
 
   function syncSettingsRoute(category) {
     const catMeta = router.CATEGORY_MAP.get(category) || router.SETTINGS_CATEGORIES[0];
-    for (const link of $('settingsRouteNav').querySelectorAll('.settings-nav-link')) {
+    const settingsNav = $('settingsRouteNav');
+    for (const link of settingsNav.querySelectorAll('.settings-nav-link')) {
       if (link.dataset.category === catMeta.id) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    requestAnimationFrame(() => {
+      window.StashUI?.syncNavPill?.(settingsNav, '[aria-current="page"]');
+    });
     for (const pane of panelSettings.querySelectorAll('[data-settings-category]')) {
       pane.hidden = pane.dataset.settingsCategory !== catMeta.id;
     }
@@ -395,6 +403,7 @@
       showLibrary();
       document.title = 'Games · Stash';
       renderBreadcrumbs([{ label: 'Library', href: '/recent' }, { label: 'Games' }]);
+      requestAnimationFrame(() => window.StashUI?.syncNavPill?.($('platformPills'), '[aria-pressed="true"]'));
     } else if (route.name === 'game') {
       const resetScroll = source === 'push' && prevRoute?.key !== route.key;
       showGameRoute(route.gameId, { focus: source !== 'pop', resetScroll });
@@ -613,40 +622,15 @@
     updateRefreshButton();
   }
 
-  async function loadRecentNextPage() {
-    if (recentLoading || recentItems.length >= recentTotal) return;
-    const offset = recentItems.length;
-    const previousVisible = timeline.items().length;
+  function loadRecentNextPage() {
+    if (recentLoading) return;
+    const state = timeline.windowState();
+    if (!state.hasMore) return;
     const fromButton = document.activeElement === recentMoreBtn;
-    const revision = capturesVersion;
-    recentWindow = offset + RECENT_PAGE_SIZE;
-    recentLoading = true;
-    updateRefreshButton();
-    updateRecentMoreButton();
-    try {
-      const query = new URLSearchParams({ view: 'gallery', offset, limit: RECENT_PAGE_SIZE, revision });
-      const response = await fetch('/api/captures/recent?' + query);
-      if (response.status === 401) { window.location.href = '/login'; return; }
-      if (response.status === 409) { await refreshLibrary(false); return; }
-      if (!response.ok) throw new Error('Could not load captures');
-      const page = await response.json();
-      if (revision !== capturesVersion || offset !== recentItems.length) return;
-      if (page.revision !== revision) { await refreshLibrary(false); return; }
-      const seen = new Set(recentItems.map(item => item.path));
-      recentItems.push(...page.items.filter(item => !seen.has(item.path)));
-      recentTotal = page.total;
-      physicalTotal = page.physicalTotal ?? page.total;
-      renderRecentGrid({ append: true });
-      if (fromButton && recentMoreBtn.hidden && document.activeElement === document.body) {
-        const next = grid.querySelectorAll('.tile-open')[previousVisible] || $('recentSearch');
-        next.focus();
-      }
-      updateCounts();
-    } catch { updateLibraryHealth('connection'); }
-    finally {
-      recentLoading = false;
-      updateRecentMoreButton();
-      updateRefreshButton();
+    const previousRendered = timeline.loadMore();
+    if (fromButton && recentMoreBtn.hidden && document.activeElement === document.body) {
+      const next = grid.querySelectorAll('.tile-open')[previousRendered] || $('recentSearch');
+      next.focus();
     }
   }
 
@@ -784,7 +768,7 @@
           }
         }
         libraryLoaded = true;
-        if (!force && previousHealth === libraryHealth && revision === capturesVersion && recentItems.length >= Math.min(recentWindow, recentTotal)) {
+        if (!force && previousHealth === libraryHealth && revision === capturesVersion && recentItems.length === recentTotal) {
           syncActivePanelsAfterReload();
           return;
         }
@@ -794,7 +778,7 @@
         const items = Object.entries(games).flatMap(([game, files]) => files.map(file => ({ ...file, game }))).sort(compareCaptureDates);
         recentTotal = items.length;
         physicalTotal = items.reduce((count, item) => count + (item.variants ? 2 : 1), 0);
-        recentItems = items.slice(0, Math.max(RECENT_PAGE_SIZE, recentWindow, recentItems.length));
+        recentItems = items;
         renderSidebarGames(items);
         renderRecentGrid();
         updateCounts();
@@ -886,41 +870,70 @@
     if (platforms.length === 0) { pillsEl.hidden = true; return; }
     pillsEl.hidden = false;
     var tags = ['All'].concat(platforms);
-    pillsEl.innerHTML = tags.map(function (p) {
-      var brand = platformBrandKey(p);
-      var brandClass = brand ? ' platform-pill-branded platform-pill-' + brand : '';
-      return '<button class="platform-pill' + brandClass + (p === platformFilter ? ' active' : '') +
-             '" type="button" aria-pressed="' + (p === platformFilter ? 'true' : 'false') +
-             '" data-platform="' + escapeHtml(p) + '">' + escapeHtml(p) + '</button>';
-    }).join('');
-    pillsEl.querySelectorAll('.platform-pill').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        platformFilter = btn.dataset.platform;
-        renderPlatformPills();
-        renderFilteredGames();
+    var tagsKey = JSON.stringify(tags);
+    if (pillsEl.dataset.tagsKey !== tagsKey) {
+      pillsEl.dataset.tagsKey = tagsKey;
+      pillsEl.innerHTML = tags.map(function (p) {
+        var brand = platformBrandKey(p);
+        var brandClass = brand ? ' platform-pill-branded platform-pill-' + brand : '';
+        return '<button class="platform-pill' + brandClass + (p === platformFilter ? ' active' : '') +
+               '" type="button" aria-pressed="' + (p === platformFilter ? 'true' : 'false') +
+               '" data-brand="' + escapeHtml(brand) +
+               '" data-platform="' + escapeHtml(p) + '">' + escapeHtml(p) + '</button>';
+      }).join('');
+      pillsEl.querySelectorAll('.platform-pill').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          platformFilter = btn.dataset.platform;
+          pillsEl.querySelectorAll('.platform-pill').forEach(function (el) {
+            var active = el.dataset.platform === platformFilter;
+            el.classList.toggle('active', active);
+            el.setAttribute('aria-pressed', String(active));
+          });
+          window.StashUI?.syncNavPill?.(pillsEl, '[aria-pressed="true"]');
+          renderFilteredGames();
+        });
       });
-    });
+    } else {
+      pillsEl.querySelectorAll('.platform-pill').forEach(function (el) {
+        var active = el.dataset.platform === platformFilter;
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', String(active));
+      });
+    }
+    requestAnimationFrame(() => window.StashUI?.syncNavPill?.(pillsEl, '[aria-pressed="true"]'));
   }
 
   // ── Recent grid ───────────────────────────────────────────────────────
   const timeline = createRecentTimeline({
     tileHTML: renderTileHTML,
     bindTiles: attachTileEvents,
-    onFilter: () => renderRecentGrid(),
+    onFilter: () => renderRecentGrid({ preserveAnchor: false }),
+    onWindowChange: () => updateRecentMoreButton(),
+    onBeforeClear: () => {
+      if (durObserver) {
+        grid.querySelectorAll('[data-dur-badge]').forEach(badge => durObserver.unobserve(badge));
+      }
+    },
     retry: () => refreshBtn.click(),
+    pageSize: RECENT_PAGE_SIZE,
   });
 
-  function renderRecentGrid({ append = false } = {}) {
-    if (!append && durObserver) {
-      grid.querySelectorAll('[data-dur-badge]').forEach(badge => durObserver.unobserve(badge));
-    }
-    timeline.render(recentItems, recentTotal, captureTimezone, append, libraryHealth);
+  function renderRecentGrid({ preserveAnchor = true } = {}) {
+    timeline.render(recentItems, captureTimezone, libraryHealth, { preserveAnchor });
     updateRecentMoreButton();
   }
 
   function updateRecentMoreButton() {
-    const more = recentItems.length < recentTotal;
-    recentShownCount.textContent = more ? recentItems.length + ' of ' + recentTotal + ' captures loaded' : '';
+    const state = timeline.windowState();
+    const more = state.hasMore;
+    if (state.start > 0 && state.total > 0) {
+      recentShownCount.textContent = 'Showing ' + (state.start + 1).toLocaleString() + '–' +
+        state.end.toLocaleString() + ' of ' + state.total.toLocaleString() + ' captures';
+    } else if (more) {
+      recentShownCount.textContent = state.end.toLocaleString() + ' of ' + state.total.toLocaleString() + ' captures loaded';
+    } else {
+      recentShownCount.textContent = '';
+    }
     recentMoreBtn.hidden = !more;
     recentMoreBtn.disabled = recentLoading;
     const label = recentMoreBtn.querySelector('.bui-btn-label');
@@ -1049,11 +1062,17 @@
       if (img && placeholder) {
         const showPlaceholder = () => {
           img.hidden = true;
+          img.classList.remove('is-loaded');
+          tile.classList.remove('is-loaded');
+          tile.classList.add('is-fallback');
           placeholder.hidden = false;
           pendingThumbs.add(tile);
         };
         const showImage = () => {
           img.hidden = false;
+          img.classList.add('is-loaded');
+          tile.classList.add('is-loaded');
+          tile.classList.remove('is-fallback');
           placeholder.hidden = true;
           pendingThumbs.delete(tile);
         };
@@ -1109,6 +1128,11 @@
           btn.setAttribute('aria-pressed', String(data.starred));
           btn.classList.toggle('is-starred', data.starred);
           btn.setAttribute('aria-label', (data.starred ? 'Unstar ' : 'Star ') + item.name);
+          if (data.starred) {
+            btn.classList.remove('is-popping');
+            void btn.offsetWidth;
+            btn.classList.add('is-popping');
+          }
         }
       });
       if (currentItem && currentItem.path === filePath && currentItem.groupId === item.groupId) {
@@ -1116,6 +1140,11 @@
         lbStar.setAttribute('aria-pressed', String(data.starred));
         lbStar.classList.toggle('starred', data.starred);
         lbStar.setAttribute('aria-label', data.starred ? 'Unstar capture' : 'Star capture');
+        if (data.starred) {
+          lbStar.classList.remove('is-popping');
+          void lbStar.offsetWidth;
+          lbStar.classList.add('is-popping');
+        }
       }
       updateCounts();
       syncActivePanelsAfterReload();
@@ -1187,7 +1216,12 @@
         '<strong>' + escapeHtml(displayName) + '</strong><small>' + count + (count === 1 ? ' capture' : ' captures') +
         (platform ? ' · ' + escapeHtml(platform) : '') + '</small></a>';
     }).join('');
-    gamesGridEl.querySelectorAll('img').forEach(img => img.addEventListener('error', () => img.hidden = true));
+    gamesGridEl.querySelectorAll('img').forEach(img => {
+      const reveal = () => img.classList.add('is-loaded');
+      img.addEventListener('load', reveal);
+      img.addEventListener('error', () => { img.hidden = true; });
+      if (img.complete && img.naturalWidth > 0) reveal();
+    });
   }
 
   // ── Lightbox ──────────────────────────────────────────────────────────
@@ -1582,12 +1616,20 @@
     navigator.clipboard.writeText(shareUrlEl.value).then(function () {
       const use = btn.querySelector('use');
       const label = btn.querySelector('.bui-btn-label');
+      const popIcon = () => {
+        btn.classList.remove('is-copied');
+        void btn.offsetWidth;
+        btn.classList.add('is-copied');
+      };
       if (use) use.setAttribute('href', '/assets/library-icons.svg#Check');
       if (label) label.textContent = 'Copied';
+      popIcon();
       window.StashUI?.toast?.({ variant: 'success', title: 'Share link copied to clipboard' });
-      setTimeout(function () {
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(function () {
         if (use) use.setAttribute('href', '/assets/library-icons.svg#Copy');
         if (label) label.textContent = 'Copy link';
+        popIcon();
       }, 1800);
     }).catch(function () {
       window.StashUI?.toast?.({ variant: 'warning', title: 'Copy unavailable', description: 'Select and copy the link manually.' });
@@ -1604,6 +1646,10 @@
     if (!el) return;
     el.textContent = text || '';
     el.className = 'bui-inline-status' + (tone ? ' ' + tone : '');
+    if (text) {
+      void el.offsetWidth;
+      el.classList.add('is-entering');
+    }
   }
 
   async function loadRenderCapabilities() {
@@ -1733,7 +1779,7 @@
         window.StashUI?.toast?.({ variant: 'success', title: 'Capture folder updated', description: newPath });
         await Promise.all([loadConfig(), loadFavorites()]);
         if (refreshInFlight) await refreshInFlight;
-        recentWindow = 0;
+        timeline.resetWindow();
         recentItems = [];
         await refreshLibrary(true);
       } else {

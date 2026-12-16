@@ -69,6 +69,11 @@
       theme = value;
       save('theme', value);
       updateTheme();
+      if (themeButton && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        themeButton.classList.remove('is-spinning');
+        void themeButton.offsetWidth;
+        themeButton.classList.add('is-spinning');
+      }
     }
 
     function setDensity(value) {
@@ -108,9 +113,12 @@
     function syncSidebar() {
       const small = mobile.matches;
       if (!small && drawer.open) drawer.close();
-      (small ? drawer : byId('desktopNav')).append(sidebar);
+      const host = small ? drawer : byId('desktopNav');
+      if (sidebar.parentElement !== host) host.append(sidebar);
       const isCompact = !small && compact;
       sidebar.classList.toggle('is-compact', isCompact);
+      const recentGames = byId('recentGames');
+      if (recentGames) recentGames.inert = isCompact;
       describe(
         toggle,
         small ? 'Close navigation' : compact ? 'Expand sidebar' : 'Collapse sidebar',
@@ -121,6 +129,11 @@
       if (sidebarSwitch) sidebarSwitch.setAttribute('aria-checked', String(compact));
       syncRailTooltips(isCompact);
       window.StashUI?.hideTooltip?.();
+      requestAnimationFrame(() => {
+        sidebar.querySelectorAll('.sidebar-group').forEach(group => {
+          window.StashUI?.syncNavPill?.(group, '[aria-current="page"]', { fullWidth: true });
+        });
+      });
     }
     mobile.addEventListener('change', syncSidebar);
     syncSidebar();

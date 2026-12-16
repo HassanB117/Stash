@@ -86,7 +86,13 @@
     gap: 3px;
   }
 
+  .settings-nav > .bui-nav-pill {
+    background: var(--accent-fill);
+  }
+
   .settings-nav-link {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -114,6 +120,10 @@
     font-weight: var(--weight-semibold);
   }
 
+  .settings-nav[data-pill-ready] > .settings-nav-link[aria-current="page"] {
+    background: transparent;
+  }
+
   .settings-nav-link .bui-icon {
     width: 16px;
     height: 16px;
@@ -129,6 +139,10 @@
   .settings-category-pane {
     display: grid;
     gap: var(--space-4);
+  }
+
+  .settings-pane:not([hidden]) {
+    animation: stash-view-enter 160ms var(--ease-sheet);
   }
 
   .settings-pane-head {
@@ -561,6 +575,7 @@
     margin-inline-start: auto;
     width: auto;
     min-width: 120px;
+    max-width: 100%;
   }
 
   @media (min-width: 1280px) {
@@ -595,6 +610,50 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .timeline-main {
+    min-width: 0;
+    grid-column: 1;
+  }
+
+  .timeline-jump-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: var(--radius-xl);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    font-size: var(--text-body-2);
+    color: var(--text-secondary);
+  }
+
+  .timeline-jump-bar:not([hidden]) {
+    animation: stash-jump-enter 200ms var(--ease-sheet);
+  }
+
+  .timeline-jump-bar[hidden] {
+    display: none;
+  }
+
+  .timeline-jump-summary {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .timeline-jump-summary strong {
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  .timeline-jump-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
   .month-index {
     display: none;
   }
@@ -615,25 +674,44 @@
       position: sticky;
       top: 0;
       align-self: start;
-      max-height: 70dvh;
+      max-height: calc(100dvh - 150px);
       overflow-y: auto;
+      scroll-behavior: smooth;
+      scrollbar-width: thin;
       padding-top: 18px;
+      padding-bottom: 18px;
       font-variant-numeric: tabular-nums;
     }
 
-    .month-index > span {
+    .month-index[hidden] {
+      display: none;
+    }
+
+    .month-index > span,
+    .month-index button.month-year {
+      width: 100%;
+      height: 22px;
+      text-align: end;
       color: var(--text-tertiary);
       font-size: var(--text-caption-2);
       font-weight: var(--weight-semibold);
-      padding-inline-end: 6px;
-      margin-top: 6px;
+      padding-inline: 6px;
+      border-inline-start: 0;
+      margin-top: 8px;
+      transition: color var(--duration-fast) ease;
     }
 
-    .month-index > span:first-child {
+    .month-index > span:first-child,
+    .month-index button.month-year:first-child {
       margin-top: 0;
     }
 
-    .month-index button {
+    .month-index button.month-year:hover,
+    .month-index button.month-year[data-active="true"] {
+      color: var(--text-primary);
+    }
+
+    .month-index button[data-month] {
       width: 100%;
       height: 24px;
       text-align: end;
@@ -647,12 +725,12 @@
         border-color var(--duration-fast) ease;
     }
 
-    .month-index button:hover {
+    .month-index button[data-month]:hover {
       color: var(--text-primary);
       border-inline-start-color: var(--border-strong);
     }
 
-    .month-index button[aria-current="date"] {
+    .month-index button[data-month][aria-current="date"] {
       color: var(--accent-text);
       border-inline-start-color: var(--accent-indicator);
       font-weight: var(--weight-semibold);
@@ -661,6 +739,7 @@
 
   .capture-day {
     padding-top: 18px;
+    animation: stash-view-enter 200ms var(--ease-sheet);
   }
 
   .capture-day + .capture-day {
@@ -706,6 +785,16 @@
     transition: border-color var(--duration-fast) ease;
   }
 
+  .capture-tile:not(.is-loaded):not(.is-fallback)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, var(--skeleton-sheen) 50%, transparent 100%);
+    transform: translateX(-100%);
+    animation: bui-skeleton-sheen 1.6s ease-in-out infinite;
+  }
+
   .capture-tile:hover {
     border-color: var(--border-strong);
   }
@@ -730,6 +819,22 @@
     transition: transform var(--duration-base) var(--ease-standard);
   }
 
+  .tile-open img.tile-thumb {
+    opacity: 0;
+    filter: blur(4px);
+    transform: scale(1.025);
+    transition:
+      opacity 220ms ease-out,
+      filter 260ms ease-out,
+      transform 260ms var(--ease-sheet);
+  }
+
+  .tile-open img.tile-thumb.is-loaded {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+
   .tile-hover-video {
     position: absolute;
     inset: 0;
@@ -744,7 +849,7 @@
     opacity: 1;
   }
 
-  .capture-tile:hover .tile-open img,
+  .capture-tile:hover .tile-open img.tile-thumb.is-loaded,
   .capture-tile:hover .tile-open .tile-hover-video {
     transform: scale(1.024);
   }
@@ -873,6 +978,11 @@
     fill: currentColor;
   }
 
+  .tile-star.is-popping svg,
+  .lb-star.is-popping svg {
+    animation: stash-star-pop 280ms var(--ease-sheet);
+  }
+
   .capture-tile:is(:hover, :has(:focus-visible)) .tile-caption {
     opacity: 1;
   }
@@ -882,10 +992,24 @@
     pointer-events: auto;
   }
 
-  @media (hover: none) {
-    .tile-star {
-      opacity: 1;
-      pointer-events: auto;
+  @media (hover: none), (max-width: 759px) {
+    .tile-star:not(.is-starred):not([aria-pressed="true"]) {
+      display: none;
+    }
+
+    .tile-star.is-starred,
+    .tile-star[aria-pressed="true"] {
+      width: 26px;
+      height: 26px;
+      top: 5px;
+      right: 5px;
+      pointer-events: none;
+    }
+
+    .tile-star.is-starred .ui-icon,
+    .tile-star[aria-pressed="true"] .ui-icon {
+      width: 14px;
+      height: 14px;
     }
   }
 
@@ -939,13 +1063,44 @@
   }
 
   .platform-pills {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
 
+  .platform-pills > .bui-nav-pill {
+    border-radius: var(--radius-full);
+    background: var(--accent-fill);
+    border: 1px solid var(--accent-border);
+    transition:
+      transform 240ms var(--ease-sheet),
+      width 240ms var(--ease-sheet),
+      height 240ms var(--ease-sheet),
+      background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      opacity var(--duration-fast) ease;
+  }
+
+  .platform-pills > .bui-nav-pill[data-brand="xbox"] {
+    background: rgb(16 124 16 / 0.16);
+    border-color: rgb(34 197 94 / 0.35);
+  }
+
+  .platform-pills > .bui-nav-pill[data-brand="playstation"] {
+    background: rgb(59 130 246 / 0.16);
+    border-color: rgb(96 165 250 / 0.35);
+  }
+
+  .platform-pills > .bui-nav-pill[data-brand="nintendo"] {
+    background: var(--status-danger-bg);
+    border-color: var(--status-danger-border);
+  }
+
   .platform-pill {
+    position: relative;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
     height: 30px;
@@ -997,6 +1152,11 @@
     color: var(--status-danger-fg);
   }
 
+  .platform-pills[data-pill-ready] > .platform-pill[aria-pressed="true"] {
+    background: transparent;
+    border-color: transparent;
+  }
+
   .game-shelf {
     flex: 1;
     min-height: 0;
@@ -1024,6 +1184,15 @@
     text-decoration: none;
     color: var(--text-primary);
     border-radius: var(--radius-media);
+    transition: transform 200ms var(--ease-sheet);
+  }
+
+  .game-cover:hover {
+    transform: translateY(-2px);
+  }
+
+  .game-cover:active {
+    transform: translateY(0) scale(0.99);
   }
 
   .cover-art {
@@ -1055,15 +1224,27 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: transform var(--duration-base) var(--ease-standard);
+    opacity: 0;
+    filter: blur(4px);
+    transform: scale(1.025);
+    transition:
+      opacity 220ms ease-out,
+      filter 260ms ease-out,
+      transform var(--duration-base) var(--ease-standard);
+  }
+
+  .cover-art img.is-loaded {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
   }
 
   .game-cover:hover .cover-art {
     border-color: var(--border-strong);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-md);
   }
 
-  .game-cover:hover .cover-art img {
+  .game-cover:hover .cover-art img.is-loaded {
     transform: scale(1.03);
   }
 
@@ -1147,12 +1328,16 @@
     background: var(--bg-elevated);
     color: var(--text-primary);
     box-shadow: var(--shadow-xl);
-    transform: scale(0.97);
-    transition: transform var(--duration-base) var(--ease-sheet);
+    transform: scale(0.96) translateY(6px);
+    filter: blur(2px);
+    transition:
+      transform var(--duration-base) var(--ease-sheet),
+      filter var(--duration-base) ease-out;
   }
 
   .lightbox.open .viewer-dialog {
-    transform: scale(1);
+    transform: scale(1) translateY(0);
+    filter: blur(0);
   }
 
   .viewer-head {
@@ -1190,6 +1375,11 @@
     width: auto;
     height: auto;
     object-fit: contain;
+    animation: stash-media-enter 180ms ease-out;
+  }
+
+  .lb-content > .vplayer {
+    animation: stash-media-enter 180ms ease-out;
   }
 
   .viewer-toolbar {
@@ -2007,11 +2197,6 @@
   }
 
   @media (pointer: coarse) {
-    .tile-star {
-      width: 36px;
-      height: 36px;
-    }
-
     .vplayer-btn {
       width: 38px;
       height: 38px;
@@ -2024,6 +2209,93 @@
 
     .settings-nav-link {
       height: 38px;
+    }
+  }
+
+  @keyframes stash-view-enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes stash-jump-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+      filter: blur(2px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+      filter: blur(0);
+    }
+  }
+
+  @keyframes stash-media-enter {
+    from {
+      opacity: 0;
+      transform: scale(0.99);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes stash-star-pop {
+    0% {
+      transform: scale(0.85);
+    }
+    55% {
+      transform: scale(1.24);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .month-index {
+      scroll-behavior: auto;
+    }
+
+    .capture-tile:not(.is-loaded):not(.is-fallback)::after,
+    .settings-pane:not([hidden]),
+    .timeline-jump-bar:not([hidden]),
+    .capture-day,
+    .tile-star.is-popping svg,
+    .lb-star.is-popping svg,
+    .lb-content > img,
+    .lb-content > .vplayer,
+    .lb-technical[open] .lb-technical-panel {
+      animation: none !important;
+    }
+
+    .tile-open img.tile-thumb,
+    .cover-art img {
+      opacity: 1 !important;
+      filter: none !important;
+      transform: none !important;
+      transition-duration: 0.01ms !important;
+    }
+
+    .game-cover,
+    .cover-art,
+    .cover-art img,
+    .viewer-dialog,
+    .lightbox {
+      transition-duration: 0.01ms !important;
+      filter: none !important;
+    }
+
+    .game-cover:hover,
+    .game-cover:active {
+      transform: none !important;
     }
   }
 }

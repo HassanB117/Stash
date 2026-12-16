@@ -39,7 +39,6 @@ RUN mkdir -p /app/data && \
 ENV NODE_ENV=production \
     PORT=7117 \
     STASH_DATA_DIR=/app/data \
-    SESSION_COOKIE_SECURE=auto \
     REQUIRE_SETUP_TOKEN=false
 
 EXPOSE 7117

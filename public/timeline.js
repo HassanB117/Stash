@@ -1,3 +1,6 @@
+const TIMELINE_PAGE_SIZE = 120;
+const TIMELINE_CONTINUOUS_JUMP_LIMIT = 480;
+
 function createCaptureDay(grid, label) {
   const section = document.createElement('section');
   section.className = 'capture-day';
@@ -7,21 +10,116 @@ function createCaptureDay(grid, label) {
   return section;
 }
 
-// Presentation for the loaded Recent window. Paging and revision ownership stay in app.js.
-function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
+function formatMonthParts(formatter, instant) {
+  const parts = formatter.formatToParts(instant);
+  let shortMonth = '';
+  let year = '';
+  for (const part of parts) {
+    if (part.type === 'month') shortMonth = part.value;
+    else if (part.type === 'year') year = part.value;
+  }
+  return { shortMonth, year };
+}
+
+function buildMonthIndex(items, zone) {
+  const options = zone ? { timeZone: zone } : {};
+  const monthFmt = new Intl.DateTimeFormat('en-US', { ...options, month: 'short', year: 'numeric' });
+  const list = [];
+  const byKey = new Map();
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const instant = item.capturedAt ?? item.mtime;
+    const label = monthFmt.format(instant);
+    let entry = byKey.get(label);
+    if (!entry) {
+      const { shortMonth, year } = formatMonthParts(monthFmt, instant);
+      entry = {
+        key: label,
+        label,
+        shortMonth: shortMonth || label.split(' ')[0],
+        year,
+        firstIndex: i,
+        lastIndex: i,
+        count: 0,
+      };
+      byKey.set(label, entry);
+      list.push(entry);
+    }
+    entry.lastIndex = i;
+    entry.count++;
+  }
+  return { list, byKey };
+}
+
+function planMonthJump(target, currentStart, currentEnd, total, {
+  pageSize = TIMELINE_PAGE_SIZE,
+  continuousLimit = TIMELINE_CONTINUOUS_JUMP_LIMIT,
+} = {}) {
+  if (!target || total <= 0) return null;
+  const start = Math.max(0, Math.min(currentStart, total));
+  const end = Math.max(start, Math.min(currentEnd, total));
+  if (target.firstIndex >= start && target.firstIndex < end) {
+    return { mode: 'scroll', start, end };
+  }
+  if (target.firstIndex >= start && (target.firstIndex - start) <= continuousLimit) {
+    return {
+      mode: 'append',
+      start,
+      end: Math.min(total, Math.max(end, target.firstIndex + pageSize)),
+    };
+  }
+  if (target.firstIndex <= continuousLimit) {
+    return {
+      mode: 'replace',
+      start: 0,
+      end: Math.min(total, Math.max(pageSize, target.firstIndex + pageSize)),
+      scrollToTarget: target.firstIndex > 0,
+    };
+  }
+  return {
+    mode: 'replace',
+    start: target.firstIndex,
+    end: Math.min(total, target.firstIndex + pageSize),
+    scrollToTarget: false,
+  };
+}
+
+// Presentation and windowed paging for the Recent timeline.
+function createRecentTimeline({ tileHTML, bindTiles, onFilter, onWindowChange, onBeforeClear, retry, pageSize = TIMELINE_PAGE_SIZE }) {
   const byId = id => document.getElementById(id);
   const grid = byId('grid');
   const scroller = byId('recentScroll');
   const index = byId('monthIndex');
   const search = byId('recentSearch');
   const filters = byId('mediaFilter');
-  let type = 'all';
-  const days = new Map();
-  const months = new Map();
   const picker = byId('monthPicker');
   const pickerWrap = byId('monthPickerWrap');
-  let visible = [];
+  const jumpBar = byId('recentJumpBar');
+  const jumpSummary = byId('recentJumpSummary');
+  const newerBtn = byId('recentNewerBtn');
+  const latestBtn = byId('recentLatestBtn');
+
+  let type = 'all';
+  const days = new Map();
+  const renderedMonths = new Map();
+  let allItems = [];
+  let matched = [];
+  let monthIndex = { list: [], byKey: new Map() };
+  let windowStart = 0;
+  let windowEnd = 0;
+  let currentZone = '';
+  let currentHealth = 'healthy';
   let frame = 0;
+
+  function makeDayFormatter(zone) {
+    const options = zone ? { timeZone: zone } : {};
+    return new Intl.DateTimeFormat('en-US', { ...options, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  }
+
+  function makeMonthFormatter(zone) {
+    const options = zone ? { timeZone: zone } : {};
+    return new Intl.DateTimeFormat('en-US', { ...options, month: 'short', year: 'numeric' });
+  }
 
   function syncFilterButtons() {
     for (const button of filters.querySelectorAll('.bui-segmented-item[data-type]')) {
@@ -32,6 +130,8 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
 
   function filterChanged() {
     syncFilterButtons();
+    windowStart = 0;
+    windowEnd = pageSize;
     scroller.scrollTop = 0;
     onFilter();
   }
@@ -44,18 +144,42 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
     filterChanged();
   });
 
+  function scrollBehavior() {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+  }
+
   function markMonth() {
     frame = 0;
-    const top = scroller.getBoundingClientRect().top + 2;
-    let active = months.keys().next().value;
-    for (const [key, day] of months) {
+    const top = scroller.getBoundingClientRect().top + 36;
+    let active = renderedMonths.keys().next().value;
+    for (const [key, day] of renderedMonths) {
       if (day.getBoundingClientRect().top > top) break;
       active = key;
     }
     if (active && picker.value !== active) picker.value = active;
-    for (const button of index.querySelectorAll('button')) {
-      if (button.dataset.month === active) button.setAttribute('aria-current', 'date');
-      else button.removeAttribute('aria-current');
+    let activeButton = null;
+    let activeYear = null;
+    for (const button of index.querySelectorAll('button[data-month]')) {
+      if (button.dataset.month === active) {
+        button.setAttribute('aria-current', 'date');
+        activeButton = button;
+        activeYear = button.dataset.year;
+      } else {
+        button.removeAttribute('aria-current');
+      }
+    }
+    for (const yearBtn of index.querySelectorAll('button.month-year')) {
+      if (yearBtn.dataset.yearJump === activeYear) yearBtn.dataset.active = 'true';
+      else delete yearBtn.dataset.active;
+    }
+    if (activeButton && index.scrollHeight > index.clientHeight) {
+      const btnTop = activeButton.offsetTop;
+      const btnBottom = btnTop + activeButton.offsetHeight;
+      if (btnTop < index.scrollTop + 24) {
+        index.scrollTop = Math.max(0, btnTop - 24);
+      } else if (btnBottom > index.scrollTop + index.clientHeight - 24) {
+        index.scrollTop = btnBottom - index.clientHeight + 24;
+      }
     }
   }
 
@@ -63,12 +187,70 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
     if (!frame) frame = requestAnimationFrame(markMonth);
   }, { passive: true });
 
-  function jump(key) {
-    months.get(key)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  function updateJumpBar() {
+    if (!jumpBar || !jumpSummary) return;
+    if (windowStart <= 0 || !matched.length) {
+      jumpBar.hidden = true;
+      return;
+    }
+    const firstMonth = makeMonthFormatter(currentZone).format(matched[windowStart].capturedAt ?? matched[windowStart].mtime);
+    const newerCount = windowStart.toLocaleString();
+    jumpSummary.innerHTML = '';
+    const strong = document.createElement('strong');
+    strong.textContent = firstMonth;
+    jumpSummary.append('Viewing from ', strong, ` · ${newerCount} newer ${windowStart === 1 ? 'capture' : 'captures'} above`);
+    jumpBar.hidden = false;
   }
 
-  picker.addEventListener('change', () => jump(picker.value));
-  index.addEventListener('click', event => jump(event.target.closest('button')?.dataset.month));
+  function rebuildMonthControls() {
+    index.replaceChildren();
+    picker.replaceChildren();
+    const list = monthIndex.list;
+    const years = new Set(list.map(m => m.year));
+    const useOptgroups = years.size > 1;
+    let currentGroup = null;
+    let lastYear = null;
+
+    for (const m of list) {
+      if (m.year !== lastYear) {
+        lastYear = m.year;
+        const yearBtn = document.createElement('button');
+        yearBtn.type = 'button';
+        yearBtn.className = 'month-year';
+        yearBtn.dataset.yearJump = m.year;
+        yearBtn.dataset.monthTarget = m.key;
+        yearBtn.textContent = m.year;
+        yearBtn.setAttribute('aria-label', 'Jump to ' + m.year);
+        index.append(yearBtn);
+
+        if (useOptgroups) {
+          currentGroup = document.createElement('optgroup');
+          currentGroup.label = m.year;
+          picker.append(currentGroup);
+        }
+      }
+
+      const countText = m.count.toLocaleString() + (m.count === 1 ? ' capture' : ' captures');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.year = m.year;
+      button.dataset.month = m.key;
+      button.textContent = m.shortMonth;
+      button.setAttribute('aria-label', 'Jump to ' + m.label + ' (' + countText + ')');
+      button.setAttribute('data-tooltip', m.label + ' · ' + countText);
+      button.setAttribute('data-tooltip-placement', 'left');
+      index.append(button);
+
+      const opt = new Option(m.label, m.key);
+      opt.dataset.badge = m.count.toLocaleString();
+      (currentGroup || picker).append(opt);
+    }
+
+    const hideMonths = list.length < 2;
+    index.hidden = hideMonths;
+    if (pickerWrap) pickerWrap.hidden = hideMonths;
+    else picker.hidden = hideMonths;
+  }
 
   function state(iconName, title, message, action, callback) {
     const box = document.createElement('div');
@@ -105,47 +287,26 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
     grid.replaceChildren(box);
   }
 
-  function addDay(label, month, year) {
+  function addDay(label, monthKey) {
     const section = createCaptureDay(grid, label);
-    if (!months.has(month)) {
-      months.set(month, section);
-      picker.add(new Option(month, month));
-      const button = document.createElement('button');
-      button.type = 'button';
-      if (index.lastElementChild?.dataset.year !== year) {
-        const heading = document.createElement('span');
-        heading.textContent = year;
-        index.append(heading);
-      }
-      button.dataset.year = year;
-      button.textContent = month.split(' ')[0];
-      button.dataset.month = month;
-      button.setAttribute('aria-label', 'Jump to ' + month);
-      index.append(button);
-    }
+    if (!renderedMonths.has(monthKey)) renderedMonths.set(monthKey, section);
     days.set(label, section);
     return section;
   }
 
-  function render(items, total, zone, append, health) {
-    const query = search.value.trim().toLocaleLowerCase();
-    const matches = items.filter(item => (type === 'all' || type === item.type) &&
-      (!query || item.name.toLocaleLowerCase().includes(query) || item.game.toLocaleLowerCase().includes(query)));
-    const start = append ? visible.length : 0;
-    if (!append || !visible.length) {
+  function renderSlice({ appendFrom = null } = {}) {
+    const append = appendFrom !== null && days.size > 0;
+    const from = append ? appendFrom : windowStart;
+    if (!append) {
+      onBeforeClear?.();
       grid.replaceChildren();
-      index.replaceChildren();
-      picker.replaceChildren();
       days.clear();
-      months.clear();
+      renderedMonths.clear();
     }
-    visible = matches;
-    const filtered = !!query || type !== 'all';
-    const count = filtered ? visible.length : total;
-    byId('recentSummary').textContent = count + (count === 1 ? ' capture' : ' captures') +
-      (filtered && items.length < total ? ' in loaded results' : '');
-    if (!visible.length) {
-      if (!items.length && health !== 'healthy') {
+
+    if (!matched.length) {
+      const filtered = Boolean(search.value.trim()) || type !== 'all';
+      if (!allItems.length && currentHealth !== 'healthy') {
         state('AlertCircle', 'Couldn’t load captures', 'Check the library connection or storage mount and try again.', 'Try again', retry);
       } else if (filtered) {
         state('SearchX', 'No matching captures', 'Try a different filename, game, or capture type.', 'Clear filters', () => {
@@ -157,16 +318,20 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
       } else {
         state('Images', 'Your library is empty', 'New screenshots and video clips will appear here automatically.');
       }
+      updateJumpBar();
+      markMonth();
+      onWindowChange?.();
+      return;
     }
-    const options = zone ? { timeZone: zone } : {};
-    const day = new Intl.DateTimeFormat('en-US', { ...options, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-    const month = new Intl.DateTimeFormat('en-US', { ...options, month: 'short', year: 'numeric' });
+
+    const dayFmt = makeDayFormatter(currentZone);
+    const monthFmt = makeMonthFormatter(currentZone);
     const batches = new Map();
-    for (let i = start; i < visible.length; i++) {
-      const item = visible[i];
+    for (let i = from; i < windowEnd; i++) {
+      const item = matched[i];
       const instant = item.capturedAt ?? item.mtime;
-      const label = day.format(instant);
-      const section = days.get(label) || addDay(label, month.format(instant), month.formatToParts(instant).find(part => part.type === 'year').value);
+      const label = dayFmt.format(instant);
+      const section = days.get(label) || addDay(label, monthFmt.format(instant));
       if (!batches.has(section)) batches.set(section, []);
       batches.get(section).push(tileHTML(item, i));
     }
@@ -176,13 +341,160 @@ function createRecentTimeline({ tileHTML, bindTiles, onFilter, retry }) {
       const n = row.childElementCount;
       section.querySelector('.day-heading span').textContent = n + (n === 1 ? ' capture' : ' captures');
     }
-    bindTiles(grid, visible);
-    const hideMonths = months.size < 2;
-    index.hidden = hideMonths;
-    if (pickerWrap) pickerWrap.hidden = hideMonths;
-    else picker.hidden = hideMonths;
+    bindTiles(grid, matched);
+    updateJumpBar();
+    markMonth();
+    onWindowChange?.();
+  }
+
+  function jump(key) {
+    if (!key) return;
+    const target = monthIndex.byKey.get(key);
+    if (!target) return;
+    const plan = planMonthJump(target, windowStart, windowEnd, matched.length, { pageSize });
+    if (!plan) return;
+    if (plan.mode === 'scroll') {
+      renderedMonths.get(key)?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+      return;
+    }
+    if (plan.mode === 'append') {
+      const prevEnd = windowEnd;
+      windowEnd = plan.end;
+      renderSlice({ appendFrom: prevEnd });
+      renderedMonths.get(key)?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+      return;
+    }
+    windowStart = plan.start;
+    windowEnd = plan.end;
+    renderSlice();
+    if (plan.scrollToTarget && renderedMonths.has(key)) {
+      renderedMonths.get(key).scrollIntoView({ block: 'start', behavior: 'instant' });
+    } else {
+      scroller.scrollTop = 0;
+    }
     markMonth();
   }
 
-  return { render, items: () => visible };
+  function loadNewer() {
+    if (windowStart <= 0 || !matched.length) return;
+    const fromButton = document.activeElement === newerBtn;
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    const tiles = [...grid.querySelectorAll('[data-library-key]')];
+    const anchor = tiles.find(tile => tile.getBoundingClientRect().bottom > scrollerTop);
+    const anchorKey = anchor?.dataset.libraryKey;
+    const anchorTop = anchor?.getBoundingClientRect().top;
+
+    let nextStart = Math.max(0, windowStart - pageSize);
+    if (nextStart > 0) {
+      const dayFmt = makeDayFormatter(currentZone);
+      const dayLabel = dayFmt.format(matched[nextStart].capturedAt ?? matched[nextStart].mtime);
+      while (nextStart > 0) {
+        const prevLabel = dayFmt.format(matched[nextStart - 1].capturedAt ?? matched[nextStart - 1].mtime);
+        if (prevLabel !== dayLabel) break;
+        nextStart--;
+      }
+    }
+    windowStart = nextStart;
+    renderSlice();
+    if (anchorKey) {
+      const restored = [...grid.querySelectorAll('[data-library-key]')].find(tile => tile.dataset.libraryKey === anchorKey);
+      if (restored) {
+        scroller.scrollBy({ top: restored.getBoundingClientRect().top - anchorTop, behavior: 'instant' });
+      }
+    }
+    if (fromButton && windowStart === 0) {
+      (grid.querySelector('.tile-open') || search)?.focus({ preventScroll: true });
+    }
+    markMonth();
+  }
+
+  function backToLatest() {
+    if (windowStart === 0) {
+      scroller.scrollTo({ top: 0, behavior: scrollBehavior() });
+      return;
+    }
+    const fromButton = document.activeElement === latestBtn;
+    windowStart = 0;
+    windowEnd = Math.min(matched.length, pageSize);
+    renderSlice();
+    scroller.scrollTop = 0;
+    if (fromButton) {
+      (grid.querySelector('.tile-open') || search)?.focus({ preventScroll: true });
+    }
+    markMonth();
+  }
+
+  picker.addEventListener('change', () => jump(picker.value));
+  index.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    jump(button.dataset.month || button.dataset.monthTarget);
+  });
+  newerBtn?.addEventListener('click', loadNewer);
+  latestBtn?.addEventListener('click', backToLatest);
+
+  function render(items, zone, health, { preserveAnchor = true } = {}) {
+    const prevAnchorPath = preserveAnchor && windowStart > 0 ? matched[windowStart]?.path : null;
+    const prevSpan = Math.max(pageSize, windowEnd - windowStart);
+    allItems = items;
+    currentZone = zone;
+    currentHealth = health;
+
+    const query = search.value.trim().toLocaleLowerCase();
+    matched = allItems.filter(item => (type === 'all' || type === item.type) &&
+      (!query || item.name.toLocaleLowerCase().includes(query) || item.game.toLocaleLowerCase().includes(query)));
+
+    const count = matched.length;
+    byId('recentSummary').textContent = count.toLocaleString() + (count === 1 ? ' capture' : ' captures');
+
+    if (prevAnchorPath) {
+      const found = matched.findIndex(item => item.path === prevAnchorPath);
+      windowStart = found >= 0 ? found : Math.min(windowStart, Math.max(0, matched.length - pageSize));
+    } else if (!preserveAnchor) {
+      windowStart = 0;
+    } else {
+      windowStart = Math.min(windowStart, Math.max(0, matched.length - pageSize));
+    }
+    windowEnd = Math.min(matched.length, windowStart + prevSpan);
+
+    monthIndex = buildMonthIndex(matched, currentZone);
+    rebuildMonthControls();
+    renderSlice();
+  }
+
+  function loadMore() {
+    if (windowEnd >= matched.length) return 0;
+    const prevEnd = windowEnd;
+    const previousRendered = grid.querySelectorAll('.tile-open').length;
+    windowEnd = Math.min(matched.length, windowEnd + pageSize);
+    renderSlice({ appendFrom: prevEnd });
+    return previousRendered;
+  }
+
+  function resetWindow() {
+    windowStart = 0;
+    windowEnd = pageSize;
+  }
+
+  function windowState() {
+    const filtered = Boolean(search.value.trim()) || type !== 'all';
+    return {
+      start: windowStart,
+      end: windowEnd,
+      total: matched.length,
+      filtered,
+      hasMore: windowEnd < matched.length,
+    };
+  }
+
+  return { render, loadMore, resetWindow, windowState, items: () => matched };
+}
+
+if (typeof module === 'object' && module.exports) {
+  module.exports = {
+    TIMELINE_PAGE_SIZE,
+    TIMELINE_CONTINUOUS_JUMP_LIMIT,
+    buildMonthIndex,
+    planMonthJump,
+  };
 }

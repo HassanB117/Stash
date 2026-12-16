@@ -166,6 +166,7 @@ let encoderProbe = null;
 let encoderProbeAt = 0;
 let encoderProbeInFlight = null;
 let encoderProbeGeneration = 0;
+let lastEncoderProbeLogKey = null;
 let renderMode = 'software';
 let hardwareDevice = AUTO_HARDWARE_DEVICE;
 const ENCODER_PROBE_TTL_MS = 5 * 60 * 1000;
@@ -175,43 +176,61 @@ function invalidateEncoderProbe() {
   encoderProbe = null;
   encoderProbeAt = 0;
   encoderProbeInFlight = null;
+  lastEncoderProbeLogKey = null;
 }
 
-async function runEncoderProbe() {
-  const mediaTools = await probeMediaTools();
+async function runEncoderProbe(options = {}) {
+  const probeTools = typeof options.probeMediaTools === 'function' ? options.probeMediaTools : probeMediaTools;
+  const listEncoders = typeof options.listEncoders === 'function' ? options.listEncoders : () => new Promise((resolve) => {
+    execFile('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 5000 },
+      (err, out) => resolve(err ? '' : out));
+  });
+  const testCandidate = typeof options.testEncoder === 'function' ? options.testEncoder : testEncoder;
+  const getCandidates = typeof options.getGpuEncoders === 'function' ? options.getGpuEncoders : getGpuEncoders;
+
+  const mediaTools = await probeTools();
   let listStdout = '';
   if (mediaTools.ffmpeg.available) {
-    listStdout = await new Promise((resolve) => {
-      execFile('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 5000 },
-        (err, out) => resolve(err ? '' : out));
-    });
+    listStdout = await listEncoders();
   }
-  const candidates = getGpuEncoders().filter((e) =>
+  const candidates = getCandidates().filter((e) =>
     new RegExp('\\s' + e.name + '\\s', 'i').test(listStdout));
 
   // Serial - concurrent hardware initializations can interfere with each other.
   const available = [];
+  const outcomes = [];
   for (const enc of candidates) {
-    const result = await testEncoder(enc);
-    if (result.ok) {
-      available.push(enc);
-      term.logInfo('render', `${term.badge('HW', 'success')} ${enc.label} (${enc.name}) available`);
-    } else {
-      term.logInfo('render', `${term.badge('SKIP', 'muted')} ${enc.label} (${enc.name}) ${result.reason}`);
-    }
+    const result = await testCandidate(enc);
+    if (result.ok) available.push(enc);
+    outcomes.push({ enc, result });
   }
 
   const best = available[0] || null;
-  const result = {
+  const logKey = JSON.stringify({
+    ffmpeg: Boolean(mediaTools.ffmpeg?.available),
+    outcomes: outcomes.map(({ enc, result }) => [enc.id, Boolean(result.ok)]),
+    best: best ? best.id : null,
+  });
+  if (logKey !== lastEncoderProbeLogKey) {
+    lastEncoderProbeLogKey = logKey;
+    for (const { enc, result } of outcomes) {
+      if (result.ok) {
+        term.logInfo('render', `${term.badge('HW', 'success')} ${enc.label} (${enc.name}) available`);
+      } else {
+        term.logInfo('render', `${term.badge('SKIP', 'muted')} ${enc.label} (${enc.name}) ${result.reason}`);
+      }
+    }
+    if (best) term.logSuccess('render', `${term.badge('HW', 'success')} selected ${best.label} (${best.name})`);
+    else term.logInfo('render', `${term.badge('SW', 'muted')} no hardware encoder available - software only`);
+  }
+
+  return {
     platform: getPlatformInfo(),
     mediaTools,
     available,
     best,
     recommendedMode: best ? 'hardware' : 'software',
   };
-  if (best) term.logSuccess('render', `${term.badge('HW', 'success')} selected ${best.label} (${best.name})`);
-  else term.logInfo('render', `${term.badge('SW', 'muted')} no hardware encoder available - software only`);
-  return result;
 }
 
 async function probeEncoders(options = {}) {
@@ -664,6 +683,7 @@ module.exports = {
     findVaapiDevices,
     getGpuEncoders,
     invalidateEncoderProbe,
+    runEncoderProbe,
     makeImageThumb,
     makeVideoThumb,
     makeVideoPreview,

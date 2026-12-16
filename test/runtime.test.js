@@ -257,3 +257,46 @@ test('probe TTL starts on completion and an invalidated result cannot overwrite 
   await old;
   assert.equal(await thumbs.getRenderCapabilities({ runProbe: () => assert.fail('must use fresh cache') }), fresh);
 });
+
+test('encoder probe suppresses duplicate logs until detected capabilities change', async t => {
+  thumbs._test.invalidateEncoderProbe();
+  t.after(() => thumbs._test.invalidateEncoderProbe());
+  const term = require('../term');
+  const infoLog = t.mock.method(term, 'logInfo', () => {});
+  const successLog = t.mock.method(term, 'logSuccess', () => {});
+  const candidates = thumbs._test.getGpuEncoders({ vaapiDevices: ['/dev/dri/renderD128'] });
+  const listEncoders = async () => ' V..... h264_nvenc \n V..... h264_vaapi \n V..... h264_qsv \n';
+  const probeMediaTools = async () => ({ ffmpeg: { available: true, version: '7.1' }, ffprobe: { available: true, version: '7.1' } });
+
+  let run = 0;
+  let vaapiWorks = true;
+  const testEncoder = async (enc) => {
+    if (enc.name === 'h264_vaapi') return vaapiWorks ? { ok: true } : { ok: false, reason: 'device busy' };
+    return { ok: false, reason: `Task finished with error code: -22 | [vost#0:0/${enc.name} @ 0x${(0x1000 + run).toString(16)}] failed` };
+  };
+  const runOnce = () => thumbs._test.runEncoderProbe({
+    probeMediaTools,
+    listEncoders,
+    getGpuEncoders: () => candidates,
+    testEncoder,
+  });
+
+  run = 1;
+  const first = await runOnce();
+  assert.equal(first.best.name, 'h264_vaapi');
+  assert.equal(infoLog.mock.calls.length, 3);
+  assert.equal(successLog.mock.calls.length, 1);
+
+  run = 2;
+  const second = await runOnce();
+  assert.equal(second.best.name, 'h264_vaapi');
+  assert.equal(infoLog.mock.calls.length, 3, 'identical outcomes with different error pointers must not log again');
+  assert.equal(successLog.mock.calls.length, 1);
+
+  run = 3;
+  vaapiWorks = false;
+  const third = await runOnce();
+  assert.equal(third.best, null);
+  assert.equal(infoLog.mock.calls.length, 7, 'changed outcomes must log again');
+  assert.equal(successLog.mock.calls.length, 1);
+});

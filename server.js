@@ -89,7 +89,7 @@ function readSessionCookieSecure() {
     if (cfg.cookieSecure === true) return true;
     if (cfg.cookieSecure === false) return false;
   }
-  return process.env.NODE_ENV === 'production';
+  return 'auto';
 }
 
 function normalizeRenderMode(mode) {
@@ -955,6 +955,7 @@ function dashboardStatus(state) {
 
 app.get('/api/cache', requireAuth, fileMetaLimiter, (req, res) => {
   res.set('Cache-Control', 'private, no-store');
+  refreshDashboardCapabilities().catch(err => term.logWarn('runtime', err.message));
   const snapshot = getCache().stats;
   const tasks = dashboardStatus(inventory.active);
   if (!snapshot) return res.status(202).json({ pending: true, tasks });
@@ -1716,12 +1717,8 @@ function startServer() {
       setRenderConcurrency(cfg.renderConcurrency);
     }
     queueMaintenance();
-    const refreshCapabilities = () => refreshDashboardCapabilities().catch(err => term.logWarn('runtime', err.message));
-    refreshCapabilities();
-    const timer = setInterval(() => {
-      queueMaintenance();
-      refreshCapabilities();
-    }, 5 * 60 * 1000);
+    refreshDashboardCapabilities().catch(err => term.logWarn('runtime', err.message));
+    const timer = setInterval(queueMaintenance, 5 * 60 * 1000);
     timer.unref();
     server.once('close', () => { clearInterval(timer); inventory.close(); });
     if (PREGENERATE_THUMBS) {

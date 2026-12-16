@@ -1,6 +1,6 @@
 {
   "name": "stash",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Personal game capture gallery with web-based setup",
   "main": "server.js",
   "engines": {

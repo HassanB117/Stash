@@ -59,9 +59,54 @@
     segmentedGlobalBound = true;
     const resyncAll = () => {
       document.querySelectorAll('.bui-segmented').forEach(syncSegmentedThumb);
+      document.querySelectorAll('[data-pill-ready]').forEach(container => {
+        const fullWidth = container.classList.contains('sidebar-group');
+        syncNavPill(container, '[aria-current="page"], [aria-pressed="true"]', { fullWidth });
+      });
     };
     window.addEventListener('resize', () => requestAnimationFrame(resyncAll), { passive: true });
     document.fonts?.ready?.then(() => requestAnimationFrame(resyncAll));
+  }
+
+  /* ------------------------------------------------------------------------
+   * 1b. Sliding Navigation Pill (Sidebar, Settings nav, Platform filters)
+   * ------------------------------------------------------------------------ */
+  function syncNavPill(container, activeSelector = '[aria-current="page"], [aria-pressed="true"]', { fullWidth = false } = {}) {
+    if (!container) return;
+    const active = container.querySelector(`:scope > ${activeSelector}`);
+    let pill = container.querySelector(':scope > .bui-nav-pill');
+    if (!active || active.offsetWidth === 0 || active.offsetHeight === 0) {
+      if (pill) pill.classList.remove('is-ready');
+      container.removeAttribute('data-pill-ready');
+      return;
+    }
+    const isNew = !pill;
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.className = 'bui-nav-pill';
+      pill.setAttribute('aria-hidden', 'true');
+      container.prepend(pill);
+    }
+    const brand = active.dataset.brand || '';
+    if (brand) pill.dataset.brand = brand;
+    else delete pill.dataset.brand;
+
+    const applyGeometry = () => {
+      pill.style.width = fullWidth ? '100%' : `${active.offsetWidth}px`;
+      pill.style.height = `${active.offsetHeight}px`;
+      pill.style.transform = `translate(${fullWidth ? 0 : active.offsetLeft}px, ${active.offsetTop}px)`;
+    };
+
+    if (isNew || !pill.classList.contains('is-ready')) {
+      pill.style.transition = 'none';
+      applyGeometry();
+      void pill.offsetWidth;
+      pill.style.transition = '';
+    } else {
+      applyGeometry();
+    }
+    pill.classList.add('is-ready');
+    container.setAttribute('data-pill-ready', '');
   }
 
   function initSegmentedControls(root = document) {
@@ -564,7 +609,9 @@
         ${description ? `<div class="bui-toast-desc">${escapeText(description)}</div>` : ''}
       </div>
       <button type="button" class="bui-btn bui-btn-ghost bui-btn-xs bui-btn-icon" aria-label="Dismiss notification">${iconSVG('X', 'bui-icon-xs')}</button>
+      ${duration > 0 ? `<span class="bui-toast-progress" aria-hidden="true"></span>` : ''}
     `;
+    if (duration > 0) item.style.setProperty('--toast-duration', `${duration}ms`);
 
     let timer = null;
     let remaining = duration;
@@ -578,12 +625,14 @@
 
     const schedule = () => {
       if (remaining <= 0) return;
+      item.classList.remove('is-paused');
       startedAt = Date.now();
       timer = setTimeout(dismiss, remaining);
     };
 
     const pause = () => {
       clearTimeout(timer);
+      item.classList.add('is-paused');
       remaining = Math.max(400, remaining - (Date.now() - startedAt));
     };
 
@@ -599,12 +648,470 @@
     return dismiss;
   }
 
+  /* ------------------------------------------------------------------------
+   * 3b. BoardUI Dropdown Select (progressive enhancement for .bui-select-shell)
+   * ------------------------------------------------------------------------ */
+  let openDropdown = null;
+  let dropdownCounter = 0;
+
+  function closeOpenDropdown({ restoreFocus = false, immediate = false } = {}) {
+    if (!openDropdown) return;
+    const active = openDropdown;
+    openDropdown = null;
+    active.shell.classList.remove('is-open');
+    active.trigger.setAttribute('aria-expanded', 'false');
+    active.trigger.removeAttribute('aria-activedescendant');
+    active.popover.classList.remove('is-open');
+
+    const popover = active.popover;
+    const reduced = immediate || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) popover.remove();
+    else setTimeout(() => { if (!popover.classList.contains('is-open')) popover.remove(); }, 200);
+
+    if (restoreFocus && active.trigger.isConnected) {
+      active.trigger.focus({ preventScroll: true });
+    }
+  }
+
+  function positionDropdownPopover(shell, popover) {
+    const rect = shell.getBoundingClientRect();
+    const pad = 8;
+    const gap = 6;
+    const minW = Math.max(Math.round(rect.width), 168);
+    const maxW = Math.min(Math.max(320, Math.round(rect.width)), window.innerWidth - pad * 2);
+    popover.style.minWidth = `${Math.min(minW, maxW)}px`;
+    popover.style.maxWidth = `${maxW}px`;
+
+    const popRect = popover.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom - pad - gap;
+    const spaceAbove = rect.top - pad - gap;
+    const openUp = spaceBelow < Math.min(220, popRect.height || 220) && spaceAbove > spaceBelow;
+
+    const maxH = Math.max(120, Math.min(320, Math.floor((openUp ? spaceAbove : spaceBelow) - 4)));
+    popover.style.maxHeight = `${maxH}px`;
+
+    const measured = popover.getBoundingClientRect();
+    const alignRight = rect.left + measured.width > window.innerWidth - pad;
+    let left = alignRight ? rect.right - measured.width : rect.left;
+    left = Math.max(pad, Math.min(window.innerWidth - measured.width - pad, left));
+
+    let top = openUp ? rect.top - measured.height - gap : rect.bottom + gap;
+    top = Math.max(pad, Math.min(window.innerHeight - measured.height - pad, top));
+
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+    popover.dataset.placement = openUp ? 'top' : 'bottom';
+    popover.dataset.align = alignRight ? 'end' : 'start';
+  }
+
+  function initDropdowns(root = document) {
+    if (!document.documentElement.dataset.buiDropdownDocInit) {
+      document.documentElement.dataset.buiDropdownDocInit = '1';
+
+      document.addEventListener('pointerdown', event => {
+        if (!openDropdown) return;
+        const target = event.target;
+        if (openDropdown.shell.contains(target) || openDropdown.popover.contains(target)) return;
+        closeOpenDropdown();
+      });
+
+      document.addEventListener('keydown', event => {
+        if (!openDropdown) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          closeOpenDropdown({ restoreFocus: true });
+        }
+      }, true);
+
+      window.addEventListener('resize', () => {
+        if (openDropdown) positionDropdownPopover(openDropdown.shell, openDropdown.popover);
+      }, { passive: true });
+
+      window.addEventListener('scroll', event => {
+        if (!openDropdown) return;
+        if (openDropdown.popover.contains(event.target)) return;
+        closeOpenDropdown();
+      }, { passive: true, capture: true });
+    }
+
+    const selectProto = HTMLSelectElement.prototype;
+    const valueDesc = Object.getOwnPropertyDescriptor(selectProto, 'value');
+    const indexDesc = Object.getOwnPropertyDescriptor(selectProto, 'selectedIndex');
+    const disabledDesc = Object.getOwnPropertyDescriptor(selectProto, 'disabled');
+
+    root.querySelectorAll('.bui-select-shell > select.bui-select').forEach(select => {
+      if (select.dataset.buiDropdownInit) {
+        select._buiSyncDropdown?.();
+        return;
+      }
+      select.dataset.buiDropdownInit = '1';
+      const shell = select.parentElement;
+      const listId = 'bui-dropdown-list-' + (++dropdownCounter);
+
+      select.classList.add('bui-select-native');
+      select.setAttribute('tabindex', '-1');
+      select.setAttribute('aria-hidden', 'true');
+
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'bui-dropdown-trigger';
+      trigger.setAttribute('role', 'combobox');
+      trigger.setAttribute('aria-haspopup', 'listbox');
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.setAttribute('aria-controls', listId);
+
+      const valueEl = document.createElement('span');
+      valueEl.className = 'bui-dropdown-value';
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'bui-dropdown-badge';
+      badgeEl.hidden = true;
+      trigger.append(valueEl, badgeEl);
+      select.after(trigger);
+
+      function syncAccessibleName() {
+        const ariaLabel = select.getAttribute('aria-label');
+        const ariaLabelledBy = select.getAttribute('aria-labelledby');
+        if (ariaLabel) {
+          trigger.setAttribute('aria-label', ariaLabel);
+          trigger.removeAttribute('aria-labelledby');
+        } else if (ariaLabelledBy) {
+          trigger.setAttribute('aria-labelledby', ariaLabelledBy);
+          trigger.removeAttribute('aria-label');
+        } else if (select.id) {
+          const label = document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
+          if (label) {
+            if (!label.id) label.id = 'bui-lbl-' + select.id;
+            trigger.setAttribute('aria-labelledby', label.id);
+          }
+        }
+      }
+
+      function syncTrigger() {
+        syncAccessibleName();
+        const opt = select.selectedOptions?.[0] || select.options[select.selectedIndex] || select.options[0];
+        const label = opt ? opt.textContent.trim() : '';
+        const badge = opt?.dataset?.badge || '';
+        valueEl.textContent = label;
+        badgeEl.textContent = badge;
+        badgeEl.hidden = !badge;
+        trigger.disabled = select.disabled;
+        shell.classList.toggle('is-disabled', select.disabled);
+        if (openDropdown?.select === select && select.disabled) {
+          closeOpenDropdown({ immediate: true });
+        }
+      }
+
+      if (valueDesc?.set && valueDesc?.get) {
+        Object.defineProperty(select, 'value', {
+          configurable: true,
+          get() { return valueDesc.get.call(this); },
+          set(v) { valueDesc.set.call(this, v); syncTrigger(); },
+        });
+      }
+      if (indexDesc?.set && indexDesc?.get) {
+        Object.defineProperty(select, 'selectedIndex', {
+          configurable: true,
+          get() { return indexDesc.get.call(this); },
+          set(v) { indexDesc.set.call(this, v); syncTrigger(); },
+        });
+      }
+      if (disabledDesc?.set && disabledDesc?.get) {
+        Object.defineProperty(select, 'disabled', {
+          configurable: true,
+          get() { return disabledDesc.get.call(this); },
+          set(v) { disabledDesc.set.call(this, v); syncTrigger(); },
+        });
+      }
+
+      select._buiSyncDropdown = syncTrigger;
+      select.addEventListener('change', syncTrigger);
+
+      const mo = new MutationObserver(() => {
+        syncTrigger();
+        if (openDropdown?.select === select) rebuildPopoverOptions(openDropdown);
+      });
+      mo.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'selected', 'label', 'data-badge', 'aria-label'] });
+
+      let typeBuffer = '';
+      let typeTimer = null;
+
+      function setHighlighted(ctx, optEl, { scroll = true } = {}) {
+        if (!optEl) return;
+        ctx.optionButtons.forEach(btn => btn.classList.toggle('is-active', btn === optEl));
+        ctx.activeOption = optEl;
+        if (optEl.id) trigger.setAttribute('aria-activedescendant', optEl.id);
+        if (scroll) optEl.scrollIntoView({ block: 'nearest' });
+      }
+
+      function commitOption(optEl) {
+        if (!optEl || optEl.disabled) return;
+        const nextVal = optEl.dataset.value;
+        const changed = select.value !== nextVal;
+        select.value = nextVal;
+        closeOpenDropdown({ restoreFocus: true });
+        if (changed) {
+          select.dispatchEvent(new Event('input', { bubbles: true }));
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+
+      function appendOptionNode(container, opt, ctx, idx) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bui-dropdown-option';
+        btn.setAttribute('role', 'option');
+        btn.id = `${listId}-opt-${idx}`;
+        btn.dataset.value = opt.value;
+        const isSelected = opt.selected || opt.value === select.value;
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.disabled = opt.disabled;
+
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'bui-dropdown-option-label';
+        labelSpan.textContent = opt.textContent.trim();
+        btn.append(labelSpan);
+
+        if (opt.dataset?.badge) {
+          const countSpan = document.createElement('span');
+          countSpan.className = 'bui-dropdown-option-badge';
+          countSpan.textContent = opt.dataset.badge;
+          btn.append(countSpan);
+        }
+
+        const checkSpan = document.createElement('span');
+        checkSpan.className = 'bui-dropdown-option-check';
+        checkSpan.setAttribute('aria-hidden', 'true');
+        checkSpan.innerHTML = iconSVG('Check', 'bui-icon-sm');
+        btn.append(checkSpan);
+
+        btn.addEventListener('pointerenter', () => {
+          if (!btn.disabled) setHighlighted(ctx, btn, { scroll: false });
+        });
+        btn.addEventListener('click', event => {
+          event.stopPropagation();
+          commitOption(btn);
+        });
+
+        container.append(btn);
+        if (!btn.disabled) ctx.optionButtons.push(btn);
+        if (isSelected) ctx.selectedButton = btn;
+      }
+
+      function rebuildPopoverOptions(ctx) {
+        ctx.popover.replaceChildren();
+        ctx.optionButtons = [];
+        ctx.selectedButton = null;
+        let idx = 0;
+        for (const child of select.children) {
+          if (child.tagName === 'OPTGROUP') {
+            const group = document.createElement('div');
+            group.className = 'bui-dropdown-group';
+            group.setAttribute('role', 'group');
+            group.setAttribute('aria-label', child.label || '');
+            const heading = document.createElement('div');
+            heading.className = 'bui-dropdown-group-label';
+            heading.textContent = child.label || '';
+            group.append(heading);
+            for (const opt of child.children) {
+              if (opt.tagName === 'OPTION') appendOptionNode(group, opt, ctx, idx++);
+            }
+            ctx.popover.append(group);
+          } else if (child.tagName === 'OPTION') {
+            appendOptionNode(ctx.popover, child, ctx, idx++);
+          }
+        }
+        const initial = ctx.selectedButton || ctx.optionButtons[0];
+        if (initial) setHighlighted(ctx, initial, { scroll: true });
+      }
+
+      function open({ focusFirst = false, focusLast = false } = {}) {
+        if (select.disabled || !select.options.length) return;
+        closeOpenMenu();
+        hideTooltip();
+        if (openDropdown?.select === select) {
+          closeOpenDropdown({ restoreFocus: true });
+          return;
+        }
+        closeOpenDropdown({ immediate: true });
+
+        const popover = document.createElement('div');
+        popover.className = 'bui-dropdown-popover';
+        popover.id = listId;
+        popover.setAttribute('role', 'listbox');
+        const label = trigger.getAttribute('aria-label');
+        if (label) popover.setAttribute('aria-label', label);
+        else if (trigger.getAttribute('aria-labelledby')) {
+          popover.setAttribute('aria-labelledby', trigger.getAttribute('aria-labelledby'));
+        }
+
+        const ctx = { select, shell, trigger, popover, optionButtons: [], selectedButton: null, activeOption: null };
+        openDropdown = ctx;
+        rebuildPopoverOptions(ctx);
+        document.body.appendChild(popover);
+        positionDropdownPopover(shell, popover);
+
+        shell.classList.add('is-open');
+        trigger.setAttribute('aria-expanded', 'true');
+
+        if (focusFirst && ctx.optionButtons.length) setHighlighted(ctx, ctx.optionButtons[0]);
+        else if (focusLast && ctx.optionButtons.length) setHighlighted(ctx, ctx.optionButtons[ctx.optionButtons.length - 1]);
+        else if (ctx.selectedButton) setHighlighted(ctx, ctx.selectedButton);
+
+        requestAnimationFrame(() => {
+          if (openDropdown !== ctx) return;
+          popover.classList.add('is-open');
+          (ctx.activeOption || ctx.selectedButton)?.scrollIntoView({ block: 'nearest' });
+        });
+      }
+
+      function moveActive(delta) {
+        if (!openDropdown || openDropdown.select !== select) return;
+        const list = openDropdown.optionButtons;
+        if (!list.length) return;
+        const current = list.indexOf(openDropdown.activeOption);
+        const next = current < 0
+          ? (delta > 0 ? 0 : list.length - 1)
+          : (current + delta + list.length) % list.length;
+        setHighlighted(openDropdown, list[next]);
+      }
+
+      function handleTypeahead(char) {
+        clearTimeout(typeTimer);
+        typeBuffer += char.toLowerCase();
+        typeTimer = setTimeout(() => { typeBuffer = ''; }, 500);
+        if (openDropdown?.select === select) {
+          const match = openDropdown.optionButtons.find(btn =>
+            btn.querySelector('.bui-dropdown-option-label')?.textContent.trim().toLowerCase().startsWith(typeBuffer));
+          if (match) setHighlighted(openDropdown, match);
+        } else {
+          const opts = [...select.options].filter(o => !o.disabled);
+          const match = opts.find(o => o.textContent.trim().toLowerCase().startsWith(typeBuffer));
+          if (match && select.value !== match.value) {
+            select.value = match.value;
+            select.dispatchEvent(new Event('input', { bubbles: true }));
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+      }
+
+      trigger.addEventListener('click', event => {
+        event.stopPropagation();
+        open();
+      });
+
+      shell.addEventListener('click', event => {
+        if (event.target === trigger || trigger.contains(event.target)) return;
+        if (select.disabled) return;
+        trigger.focus({ preventScroll: true });
+        open();
+      });
+
+      trigger.addEventListener('keydown', event => {
+        if (select.disabled) return;
+        const isOpen = openDropdown?.select === select;
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (!isOpen) open();
+          else moveActive(1);
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          if (!isOpen) open({ focusLast: true });
+          else moveActive(-1);
+        } else if (event.key === 'Home' && isOpen) {
+          event.preventDefault();
+          if (openDropdown.optionButtons.length) setHighlighted(openDropdown, openDropdown.optionButtons[0]);
+        } else if (event.key === 'End' && isOpen) {
+          event.preventDefault();
+          if (openDropdown.optionButtons.length) setHighlighted(openDropdown, openDropdown.optionButtons[openDropdown.optionButtons.length - 1]);
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          if (!isOpen) open();
+          else if (openDropdown.activeOption) commitOption(openDropdown.activeOption);
+        } else if (event.key === 'Tab' && isOpen) {
+          closeOpenDropdown();
+        } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          handleTypeahead(event.key);
+        }
+      });
+
+      syncTrigger();
+    });
+  }
+
+  function syncDropdown(select) {
+    select?._buiSyncDropdown?.();
+  }
+
+  /* ------------------------------------------------------------------------
+   * 6b. Smooth Accordion (<details> open & close height + blur motion)
+   * ------------------------------------------------------------------------ */
+  function initAccordions(root = document) {
+    root.querySelectorAll('details[data-bui-accordion], details.lb-technical').forEach(details => {
+      if (details.dataset.buiAccordionInit) return;
+      details.dataset.buiAccordionInit = '1';
+      const summary = details.querySelector(':scope > summary');
+      const panel = summary?.nextElementSibling;
+      if (!summary || !panel || typeof panel.animate !== 'function') return;
+
+      let anim = null;
+      let closing = false;
+
+      summary.addEventListener('click', event => {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        event.preventDefault();
+        if (anim) {
+          anim.cancel();
+          anim = null;
+        }
+        const isOpen = details.open && !closing;
+        if (!isOpen) {
+          closing = false;
+          details.open = true;
+          const endHeight = panel.scrollHeight;
+          const endStyles = getComputedStyle(panel);
+          const padTop = endStyles.paddingTop;
+          const padBottom = endStyles.paddingBottom;
+          const marginTop = endStyles.marginTop;
+          panel.style.overflow = 'hidden';
+          anim = panel.animate([
+            { height: '0px', opacity: 0, filter: 'blur(2px)', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px' },
+            { height: `${endHeight}px`, opacity: 1, filter: 'blur(0px)', paddingTop: padTop, paddingBottom: padBottom, marginTop },
+          ], { duration: 240, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+          anim.onfinish = () => { panel.style.overflow = ''; anim = null; };
+          anim.oncancel = () => { panel.style.overflow = ''; };
+        } else {
+          closing = true;
+          const startHeight = panel.offsetHeight;
+          const styles = getComputedStyle(panel);
+          panel.style.overflow = 'hidden';
+          anim = panel.animate([
+            { height: `${startHeight}px`, opacity: 1, filter: 'blur(0px)', paddingTop: styles.paddingTop, paddingBottom: styles.paddingBottom, marginTop: styles.marginTop },
+            { height: '0px', opacity: 0, filter: 'blur(2px)', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px' },
+          ], { duration: 190, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+          anim.onfinish = () => {
+            details.open = false;
+            closing = false;
+            panel.style.overflow = '';
+            anim = null;
+          };
+          anim.oncancel = () => {
+            closing = false;
+            panel.style.overflow = '';
+          };
+        }
+      });
+    });
+  }
+
   function initAll(root = document) {
     initSegmentedControls(root);
     initSwitches(root);
     initSearchClears(root);
     initPasswordToggles(root);
     initMenus(root);
+    initDropdowns(root);
+    initAccordions(root);
     initTooltips();
   }
 
@@ -613,11 +1120,15 @@
     initAll,
     initSegmentedControls,
     syncSegmentedThumb,
+    syncNavPill,
     initSwitches,
     initSearchClears,
     initPasswordToggles,
     initMenus,
     closeOpenMenu,
+    initDropdowns,
+    syncDropdown,
+    closeOpenDropdown,
     openModal: openOverlay,
     closeModal: closeOverlay,
     openDrawer: openOverlay,
