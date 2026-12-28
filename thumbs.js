@@ -9,6 +9,7 @@ const {
   THUMB_WIDTHS,
   DEFAULT_THUMB_WIDTH,
   normalizeThumbWidth,
+  needsColorProbe,
   libraryIdentity,
   describeSource,
   withPinnedSource,
@@ -332,11 +333,33 @@ function mediaInputArgs(formats, src) {
     '-max_pixels', '67108864', '-max_alloc', '134217728', '-threads', '2', '-i', src];
 }
 
-async function makeImageThumb(src, dest, width = DEFAULT_THUMB_WIDTH) {
+async function imageThumbFilter(src, original, width) {
+  const scale = thumbScaleFilter(width);
+  if (!needsColorProbe(original)) return scale;
+  const data = await probeMedia(src, ['-select_streams', 'v:0', '-show_entries',
+    'stream=color_transfer,color_primaries,color_space,pix_fmt']);
+  const stream = data.streams?.[0];
+  if (!['smpte2084', 'arib-std-b67'].includes(stream?.color_transfer)) return scale;
+
+  // Honor declared colorimetry. Only fill missing HDR tags for BT.2100 inputs.
+  const rgb = /^(gbr|rgb|bgr|argb|abgr)/.test(stream.pix_fmt);
+  const primaries = !stream.color_primaries || stream.color_primaries === 'unknown' ? ':pin=2020' : '';
+  const matrix = !rgb && (!stream.color_space || stream.color_space === 'unknown') ? ':min=2020_ncl' : '';
+  // Resize before allocating float planes. Map a 1000-nit peak to SDR, then
+  // encode sRGB with the limited-range BT.601 matrix expected by WebP readers.
+  return [
+    `zscale=w='min(iw,${normalizeThumbWidth(width)})':h=-2:f=lanczos:t=linear:npl=100${primaries}${matrix}`,
+    'format=gbrpf32le', 'zscale=p=709', 'tonemap=mobius:param=0.3:peak=10:desat=0',
+    'zscale=t=iec61966-2-1:m=470bg:r=limited:d=error_diffusion', 'format=yuv420p',
+  ].join(',');
+}
+
+async function makeImageThumb(src, dest, width = DEFAULT_THUMB_WIDTH, original = src) {
+  const filter = await imageThumbFilter(src, original, width);
   await runFfmpeg([
     '-hide_banner', '-loglevel', 'error',
     ...mediaInputArgs(imageInputFormats, src),
-    '-vf', thumbScaleFilter(width),
+    '-vf', filter,
     '-frames:v', '1',
     ...WEBP_OUTPUT_ARGS,
     '-y', dest,
@@ -524,7 +547,7 @@ function lookup(root, relative, category, { exact = false, library = libraryIden
     if (sibling) return sibling;
   }
 
-  for (const legacy of legacyEntriesFor(entry.source, category, { mode: renderMode, device: hardwareDevice })) {
+  for (const legacy of legacyEntriesFor(entry.source, category, { mode: renderMode, device: hardwareDevice, width: targetWidth })) {
     const file = store.open(legacy, { ext: legacy.ext });
     if (file) return file;
   }
@@ -583,7 +606,7 @@ async function renderEntry(store, library, root, entry, generation, currentRoot,
         try { return await renderJpegXr(input, output, entry.category, tmpDir, { width: entry.width }); }
         finally { fs.unlinkSync(input); }
       }
-      return await makeImageThumb(source, output, entry.width);
+      return await makeImageThumb(source, output, entry.width, original);
     });
     return engine;
   }, current);
